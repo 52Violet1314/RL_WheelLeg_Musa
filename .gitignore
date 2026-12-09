@@ -10,3 +10,4 @@ runs
 logs
 *.mudmp
 core_*
+.ipynb_checkpoints/
