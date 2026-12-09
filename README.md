@@ -64,8 +64,16 @@
 训练入口：
 
 ```bash
-python -m wheelleg_rl.train --full --num-envs 512 --iterations 200 --exp full_v1
+python -m wheelleg_rl.train --full --num-envs 256 --iterations 150 --exp full_v3
 ```
+
+当前结果（full_v3，150 iter，256 envs）：
+
+- 20 秒满回合，熵 1.24，无摔倒
+- 指令 0.2 m/s → 实际 0.36 m/s；0.4 → 0.43 m/s
+- 转向和前进仍有耦合（yaw 指令会带来额外前进速度），下一步调 reward
+- 回放：[release/full_v3_5bar.mp4](release/full_v3_5bar.mp4)
+- 权重：`release/full_v3_model_150.pt`
 
 ## 当前限制 / 下一步
 
