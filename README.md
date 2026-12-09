@@ -30,7 +30,8 @@
   `rew≈2743 / 存活≈968 步（19.4 s）`，这是当前 `runs/best_policy.pt`
 - 在 0–0.3 m/s 指令下评估：100% 存活 300 步，速度误差约 0.2 m/s；
   超过 0.3 m/s 超出简化模型包线，会退化为站立
-- 回放视频：`runs/play_best.mp4`（500 控制步 / 10 s，CPU MuJoCo + OSMesa 无头渲染）
+- 回放视频：[release/play_best.mp4](release/play_best.mp4)（GitHub）
+  或 JupyterLab `runs/play_best.mp4`；500 控制步 / 10 s，CPU MuJoCo + OSMesa 无头渲染
 
 ## 当前限制 / 下一步
 
