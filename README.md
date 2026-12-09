@@ -5,6 +5,12 @@
 的任务/奖励设计，但仿真后端从 Isaac Sim/Isaac Lab 换成 **MuJoCo Warp MUSA**，
 因为 Isaac Sim 的 PhysX/OptiX 依赖 CUDA，无法在 S4000 上运行。
 
+> ⚠️ **2026-12-09 更正**：`runs/best_policy.pt` / `play_best.mp4` 来自
+> `wheelbipe_lqr.xml` 这个 **VMC 简化模型**，不能代表实机。全保真
+> **37 刚体 + 6 球铰闭链**模型已经接入：
+> `assets/wheelbipe/wheelbipe_full_train.xml` + `wheelleg_rl/full_env.py`。
+> 旧策略/视频仅作历史参考，正在用 full model 重训。
+
 ## 技术栈
 
 | 层 | 选择 | 说明 |
@@ -32,6 +38,30 @@
   超过 0.3 m/s 超出简化模型包线，会退化为站立
 - 回放视频：[release/play_best.mp4](release/play_best.mp4)（GitHub）
   或 JupyterLab `runs/play_best.mp4`；500 控制步 / 10 s，CPU MuJoCo + OSMesa 无头渲染
+
+## 全保真模型（正确版本）
+
+`assets/wheelbipe/wheelbipe_full_train.xml` 由 `wheelbipeV14_2.xml` 生成：
+
+- 37 刚体、43 qpos / 42 DoF、6 个 `<connect>` 闭链约束
+- 8 执行器：2 轮 + 4 腿（rear1/front1）+ 2 云台
+- 质量 23.30 kg；初始轮子 z=0.06017，闭链误差 <0.06 mm
+- MJWarp `put_model` / `step` 实测通过
+
+动作/观测照 reference `Wheelbipe_V14_2_CFG` 和 `wheelbipe25_v3`：
+
+- 动作 6 维：4 个腿部关节位置目标（rear1/front1，scale 0.5 rad）
+  + 2 个轮速目标（scale 10 rad/s，max 100 rad/s）
+- 腿部 PD：kp=60，kd=2，effort=40；轮子：kd=0.2，effort=5
+- 观测 28 维：command 3 + height_cmd 1 + root_ang_vel_b 3 +
+  projected_gravity_b 3 + joint_pos 6 + joint_vel_leg 4 +
+  joint_vel_wheel 2 + actions 6
+
+训练入口：
+
+```bash
+python -m wheelleg_rl.train --full --num-envs 512 --iterations 200 --exp full_v1
+```
 
 ## 当前限制 / 下一步
 

@@ -32,7 +32,7 @@ class EnvCfg:
     # command ranges
     cmd_vx: tuple[float, float] = (0.0, 0.3)
     cmd_yaw: tuple[float, float] = (0.0, 0.2)
-    cmd_height: tuple[float, float] = (0.18, 0.21)
+    cmd_height: tuple[float, float] = (0.18, 0.22)
 
     # termination
     min_height: float = 0.15
@@ -41,10 +41,10 @@ class EnvCfg:
 
     # reward scales
     w_alive: float = 0.5
-    w_vx: float = 1.5
-    w_yaw: float = 0.8
+    w_vx: float = 3.0
+    w_yaw: float = 0.5
     w_height: float = 0.3
-    w_upright: float = 0.3
+    w_upright: float = 0.5
     w_action_rate: float = 0.01
     w_joint_vel: float = 0.0005
     termination_penalty: float = 0.0
@@ -69,13 +69,13 @@ class PpoCfg:
     gamma: float = 0.99
     lam: float = 0.95
     clip_param: float = 0.2
-    entropy_coef: float = 0.012
+    entropy_coef: float = 0.02
     value_loss_coef: float = 1.0
     max_grad_norm: float = 1.0
     learning_rate: float = 3.0e-4
     desired_kl: float = 0.01
     hidden_dims: tuple[int, ...] = (512, 256, 128)
-    init_noise_std: float = 0.1
+    init_noise_std: float = 0.3
 
 
 @dataclass
@@ -90,5 +90,6 @@ class TrainCfg:
     resume: str | None = None
     reset_std: bool = False
     tensorboard: bool = False
+    full: bool = False
     env: EnvCfg = field(default_factory=EnvCfg)
     ppo: PpoCfg = field(default_factory=PpoCfg)

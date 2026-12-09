@@ -8,7 +8,7 @@ from pathlib import Path
 
 import torch
 
-from .config import EnvCfg, PpoCfg, TrainCfg
+from .config import ROOT, EnvCfg, PpoCfg, TrainCfg
 from .env import WheelbipeEnv
 from .ppo import ActorCritic, RolloutBuffer
 
@@ -33,7 +33,13 @@ def train(cfg: TrainCfg):
     torch.manual_seed(cfg.seed)
     torch.musa.manual_seed(cfg.seed)
 
-    env = WheelbipeEnv(cfg.env)
+    if cfg.full:
+        from .full_env import FullWheelbipeEnv
+
+        cfg.env.xml = str(ROOT / "assets" / "wheelbipe" / "wheelbipe_full_train.xml")
+        env = FullWheelbipeEnv(cfg.env)
+    else:
+        env = WheelbipeEnv(cfg.env)
     policy = ActorCritic(env.num_obs, env.num_act, cfg.ppo).to(env.device)
     optim = torch.optim.Adam(policy.parameters(), lr=cfg.ppo.learning_rate)
 
@@ -120,8 +126,13 @@ def train(cfg: TrainCfg):
         if it % cfg.log_interval == 0:
             dt = time.time() - t0
             t0 = time.time()
-            mean_r = sum(finished_rewards[-100:]) / max(1, len(finished_rewards[-100:]))
-            mean_l = sum(finished_lengths[-100:]) / max(1, len(finished_lengths[-100:]))
+            if finished_rewards:
+                mean_r = sum(finished_rewards[-100:]) / len(finished_rewards[-100:])
+                mean_l = sum(finished_lengths[-100:]) / len(finished_lengths[-100:])
+            else:
+                # no episode has finished yet (e.g. very stable full model)
+                mean_r = ep_rewards.mean().item()
+                mean_l = ep_lengths.mean().item()
             fps = n_steps * env.n / dt
             print(
                 f"[{it:5d}] fps={fps:8.0f}  "
@@ -160,6 +171,7 @@ def main():
     ap.add_argument("--resume", default=None)
     ap.add_argument("--reset-std", action="store_true")
     ap.add_argument("--tb", action="store_true", help="write TensorBoard events to runs/<exp>/tb")
+    ap.add_argument("--full", action="store_true", help="use the 37-body full model")
     args = ap.parse_args()
 
     cfg = TrainCfg(experiment=args.exp, max_iterations=args.iterations, save_interval=args.save_interval)
@@ -168,6 +180,12 @@ def main():
     cfg.resume = args.resume
     cfg.reset_std = args.reset_std
     cfg.tensorboard = args.tb
+    cfg.full = args.full
+    if cfg.full:
+        cfg.curriculum = False
+        cfg.env.cmd_vx = (-0.3, 0.6)
+        cfg.env.cmd_yaw = (-0.2, 0.2)
+        cfg.env.cmd_height = (0.18, 0.22)
     train(cfg)
 
 

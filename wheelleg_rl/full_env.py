@@ -1,0 +1,219 @@
+"""Full-fidelity 37-body wheel-leg environment on MuJoCo Warp / MUSA.
+
+Model: assets/wheelbipe/wheelbipe_full_train.xml
+  - 37 bodies, 43 qpos / 42 dof
+  - six <connect> closed-chain constraints
+  - 8 actuators: 2 wheels + 4 leg motors (rear1/front1) + 2 gimbal
+
+Action (6), copied from the reference Wheelbipe_V14_2 CFG:
+  - 4 leg joint position targets (rear1/front1), scale 0.5 rad
+  - 2 wheel velocity targets, scale 10 rad/s, max 100 rad/s
+  PD torques: legs kp=60 kd=2 effort=40; wheels kd=0.2 effort=5.
+
+Observation (28), copied from the reference wheelbipe25_v3 env:
+  command 3 | height_cmd 1 | root_ang_vel_b 3 | projected_gravity_b 3 |
+  joint_pos 6 | joint_vel_leg 4 | joint_vel_wheel 2 | actions 6
+"""
+
+from __future__ import annotations
+
+import math
+
+import torch
+
+try:
+    import torch_musa  # noqa: F401
+except ImportError:
+    pass
+
+from .config import EnvCfg
+from .env import _body_linvel, _projected_gravity, _quat_from_euler, _roll_pitch
+
+
+def _ids(mujoco, mjm, name):
+    return mujoco.mj_name2id(mjm, mujoco.mjtObj.mjOBJ_JOINT, name)
+
+
+class FullWheelbipeEnv:
+    def __init__(self, cfg: EnvCfg):
+        import mujoco
+        import mujoco_warp as mjw
+        import warp as wp
+
+        self.cfg = cfg
+        self.wp = wp
+        self.mjw = mjw
+        self.mujoco = mujoco
+
+        wp.init()
+        wp.set_device(cfg.device)
+
+        self.mjm = mujoco.MjModel.from_xml_path(cfg.xml)
+        self.mjm.opt.timestep = cfg.sim_dt
+        self.m = mjw.put_model(self.mjm)
+        self.d = mjw.make_data(self.mjm, nworld=cfg.nworld, nconmax=32, njmax=128)
+
+        self.device = torch.device(cfg.device)
+        self.qpos = wp.to_torch(self.d.qpos)
+        self.qvel = wp.to_torch(self.d.qvel)
+        self.ctrl = wp.to_torch(self.d.ctrl)
+        self.time = wp.to_torch(self.d.time)
+        self.qacc_warmstart = wp.to_torch(self.d.qacc_warmstart)
+        self.qfrc_applied = wp.to_torch(self.d.qfrc_applied)
+
+        self.n = cfg.nworld
+        self.num_obs = 28
+        self.num_act = 6
+        self.use_graph = cfg.use_graph
+        self.graph = None
+
+        # joint order used by the reference actuator regexes
+        names = {
+            "l_rear": "left_rear1_joint",
+            "r_rear": "right_rear1_joint",
+            "l_front": "left_front1_joint",
+            "r_front": "right_front1_joint",
+            "l_wheel": "left_wheel_joint",
+            "r_wheel": "right_wheel_joint",
+        }
+        self.leg_names = [names["l_rear"], names["r_rear"], names["l_front"], names["r_front"]]
+        self.wheel_names = [names["l_wheel"], names["r_wheel"]]
+        self.leg_qadr = [self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, n)] for n in self.leg_names]
+        self.leg_dadr = [self.mjm.jnt_dofadr[_ids(mujoco, self.mjm, n)] for n in self.leg_names]
+        self.wheel_qadr = [self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, n)] for n in self.wheel_names]
+        self.wheel_dadr = [self.mjm.jnt_dofadr[_ids(mujoco, self.mjm, n)] for n in self.wheel_names]
+        self.gimbal_yaw_qadr = self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, "gimbal_yaw_joint")]
+        self.gimbal_yaw_dadr = self.mjm.jnt_dofadr[_ids(mujoco, self.mjm, "gimbal_yaw_joint")]
+        self.gimbal_pitch_qadr = self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, "gimbal_pitch_joint")]
+        self.gimbal_pitch_dadr = self.mjm.jnt_dofadr[_ids(mujoco, self.mjm, "gimbal_pitch_joint")]
+
+        # actuator columns in wheelbipe_full_train.xml
+        self.ctrl_leg_idx = [2, 3, 4, 5]
+        self.ctrl_wheel_idx = [0, 1]
+        self.ctrl_gimbal_yaw = 6
+        self.ctrl_gimbal_pitch = 7
+
+        self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
+        self.episode_steps = torch.zeros(self.n, dtype=torch.long, device=self.device)
+        self.prev_action = torch.zeros(self.n, self.num_act, device=self.device)
+        self.cmd = torch.zeros(self.n, 3, device=self.device)
+
+        self._lo = torch.tensor([-7.0, -20.0, -200.0] * 2, device=self.device)
+        self._hi = torch.tensor([7.0, 20.0, 300.0] * 2, device=self.device)
+
+        if self.use_graph:
+            for _ in range(2):
+                self.mjw.step(self.m, self.d)
+            wp.synchronize()
+            with wp.ScopedCapture() as capture:
+                self.mjw.step(self.m, self.d)
+            self.graph = capture.graph
+            wp.synchronize()
+
+    # ------------------------------------------------------------------ reset
+    def _sample_initial(self, n: int):
+        c = self.cfg
+        r = lambda lo, hi: torch.empty(n, device=self.device).uniform_(lo, hi)  # noqa: E731
+        qpos = self.qpos0.unsqueeze(0).repeat(n, 1)
+        qpos[:, 2] = 0.185 + r(-0.01, 0.02)
+        yaw = r(-math.pi, math.pi)
+        qpos[:, 3:7] = _quat_from_euler(0.02 * torch.randn(n, device=self.device), 0.02 * torch.randn(n, device=self.device), yaw)
+        qpos[:, self.leg_qadr] = 0.02 * torch.randn(n, 4, device=self.device)
+        qvel = 0.02 * torch.randn(n, self.mjm.nv, device=self.device)
+        qvel[:, 0:3] *= 0.2
+        qvel[:, 3:6] *= 0.2
+        cmd = torch.stack([r(*c.cmd_vx), r(*c.cmd_yaw), r(*c.cmd_height)], dim=-1)
+        return qpos, qvel, cmd
+
+    def _write_initial(self, idx: torch.Tensor):
+        qpos, qvel, cmd = self._sample_initial(idx.numel())
+        self.qpos[idx] = qpos
+        self.qvel[idx] = qvel
+        self.ctrl[idx] = 0.0
+        self.qacc_warmstart[idx] = 0.0
+        self.qfrc_applied[idx] = 0.0
+        self.time[idx] = 0.0
+        self.cmd[idx] = cmd
+        self.prev_action[idx] = 0.0
+        self.episode_steps[idx] = 0
+
+    def reset_all(self) -> torch.Tensor:
+        self._write_initial(torch.arange(self.n, device=self.device))
+        return self._obs()
+
+    def reset_done(self, done: torch.Tensor) -> torch.Tensor:
+        if bool(done.any()):
+            self._write_initial(done.nonzero(as_tuple=False).flatten())
+        return self._obs()
+
+    # -------------------------------------------------------------- observation
+    def _obs(self) -> torch.Tensor:
+        q = self.qpos
+        v = self.qvel
+        quat = q[:, 3:7]
+        grav = _projected_gravity(quat)
+        angvel = v[:, 3:6]
+        joint_pos = q[:, self.leg_qadr + self.wheel_qadr]
+        joint_vel = v[:, self.leg_dadr + self.wheel_dadr] * 0.1
+        height = self.cmd[:, 2:3] * 5.0
+        return torch.cat(
+            [self.cmd, height, angvel, grav, joint_pos, joint_vel[:, :4], joint_vel[:, 4:], self.prev_action],
+            dim=-1,
+        )
+
+    # ------------------------------------------------------------------- step
+    def _torques(self, action: torch.Tensor) -> torch.Tensor:
+        a = action.clamp(-1.0, 1.0)
+        q = self.qpos
+        v = self.qvel
+        leg_target = 0.5 * a[:, :4]
+        tau_leg = 60.0 * (leg_target - q[:, self.leg_qadr]) - 2.0 * v[:, self.leg_dadr]
+        tau_leg = tau_leg.clamp(-40.0, 40.0)
+        wheel_target = (10.0 * a[:, 4:6]).clamp(-100.0, 100.0)
+        tau_wheel = 0.2 * (wheel_target - v[:, self.wheel_dadr])
+        tau_wheel = tau_wheel.clamp(-5.0, 5.0)
+        ctrl = torch.zeros(self.n, 8, device=self.device)
+        ctrl[:, self.ctrl_wheel_idx] = tau_wheel
+        ctrl[:, self.ctrl_leg_idx] = tau_leg
+        ctrl[:, self.ctrl_gimbal_yaw] = (-0.5 * v[:, self.gimbal_yaw_dadr]).clamp(-2.0, 2.0)
+        ctrl[:, self.ctrl_gimbal_pitch] = (
+            20.0 * (0.0 - q[:, self.gimbal_pitch_qadr]) - 0.5 * v[:, self.gimbal_pitch_dadr]
+        ).clamp(-10.0, 10.0)
+        return ctrl
+
+    def step(self, action: torch.Tensor):
+        c = self.cfg
+        prev_action = self.prev_action.clone()
+        self.prev_action.copy_(action)
+        self.ctrl.copy_(self._torques(action))
+
+        torch.musa.synchronize()
+        if self.graph is not None:
+            for _ in range(c.frame_skip):
+                self.wp.capture_launch(self.graph)
+        else:
+            for _ in range(c.frame_skip):
+                self.mjw.step(self.m, self.d)
+        self.wp.synchronize()
+
+        obs = self._obs()
+        quat = self.qpos[:, 3:7]
+        roll, pitch = _roll_pitch(quat)
+        grav = _projected_gravity(quat)
+        linvel = _body_linvel(quat, self.qvel[:, 0:3])
+        vx = linvel[:, 0]
+        wz = self.qvel[:, 5]
+        h = self.qpos[:, 2]
+
+        rew = torch.full_like(h, 0.5)
+        rew = rew + 2.0 * torch.exp(-((vx - self.cmd[:, 0]) ** 2) / 0.25)
+        rew = rew + 0.5 * torch.exp(-((wz - self.cmd[:, 1]) ** 2) / 0.25)
+        rew = rew + 0.5 * torch.exp(-((h - self.cmd[:, 2]) ** 2) / 0.0025)
+        rew = rew + 0.5 * torch.clamp(1.0 - (grav[:, 0] ** 2 + grav[:, 1] ** 2) / 0.2, 0.0, 1.0)
+        rew = rew - 0.01 * ((action - prev_action) ** 2).mean(dim=-1)
+        rew = rew - 0.0005 * (self.qvel[:, self.leg_dadr] ** 2).mean(dim=-1)
+
+        terminated = (h < 0.12) | (roll.abs() > 0.6) | (pitch.abs() > 0.7) | torch.isnan(h)
+        self.episode_steps += 1
+        timeout = self.episode_steps >= c.max_episode_steps
+        return obs, rew, terminated, timeout
