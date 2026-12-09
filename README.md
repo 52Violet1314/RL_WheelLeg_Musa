@@ -67,13 +67,13 @@
 python -m wheelleg_rl.train --full --num-envs 256 --iterations 150 --exp full_v3
 ```
 
-当前结果（full_v6，100 iter，512 envs，带轮速前馈）：
+当前结果（full_v6 / model_150，512 envs，带轮速前馈）：
 
 - 20 秒满回合，熵 2.3，无摔倒
-- 指令 0.2 / 0.4 / 0.6 m/s → 实际 **0.18 / 0.24 / 0.32 m/s**
+- 指令 0.2 / 0.4 / 0.6 m/s → 实际 **0.17 / 0.24 / 0.24 m/s**
 - 速度跟踪已经单调、可用，但仍偏低；yaw 与前进还有耦合
 - 回放：[release/full_v6_5bar.mp4](release/full_v6_5bar.mp4)
-- 权重：`release/full_v6_model_100.pt`
+- 权重：`release/full_v6_model_150.pt`
 
 更早的 full_v3（无前馈、观测顺序未修）也能跑 20 秒，实际 0.36–0.47 m/s，但
 指令跟踪不稳定，只作历史对照。
@@ -82,7 +82,7 @@ python -m wheelleg_rl.train --full --num-envs 256 --iterations 150 --exp full_v3
 
 `release/wheelleg_windows_full.zip`（5.8 MB）包含：
 
-- `policy.onnx`：full_v6 model_100 / 28→6
+- `policy.onnx`：full_v6 model_150 / 28→6
 - `wheelbipe_full_train.xml`：37 刚体 + 五连杆 STL 碰撞
 - `wheelbipeV14_2.xml` + `meshes/`：完整 37 连杆显示
 - `play_full_cpu.py`：CPU MuJoCo 物理 + ONNX + 五连杆 MuJoCo 窗口
@@ -97,8 +97,9 @@ pip install -r requirements.txt
 python play_full_cpu.py --vx 0.3
 ```
 
-这版的显示/碰撞是正确五连杆；策略是 full_v6 model_100，已经能按
-0.2/0.4/0.6 m/s 指令走出 0.18/0.24/0.32 m/s，但仍偏低、转向有耦合。
+这版的显示/碰撞是正确五连杆；策略是 full_v6 model_150，已经能按
+0.2/0.4/0.6 m/s 指令走出 0.17/0.24/0.24 m/s，但仍偏低、转向有耦合。
+训练到 200 iter 时出现崩溃，因此选 model_150 作为最佳 checkpoint。
 
 ## 当前限制 / 下一步
 
