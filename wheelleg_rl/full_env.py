@@ -155,9 +155,13 @@ class FullWheelbipeEnv:
         angvel = v[:, 3:6]
         joint_pos = q[:, self.leg_qadr + self.wheel_qadr]
         joint_vel = v[:, self.leg_dadr + self.wheel_dadr] * 0.1
+        # reference command block is [vx, vy, yaw]; height is a separate obs
+        cmd_obs = torch.stack(
+            [self.cmd[:, 0], torch.zeros_like(self.cmd[:, 0]), self.cmd[:, 1]], dim=-1
+        )
         height = self.cmd[:, 2:3] * 5.0
         return torch.cat(
-            [self.cmd, height, angvel, grav, joint_pos, joint_vel[:, :4], joint_vel[:, 4:], self.prev_action],
+            [cmd_obs, height, angvel, grav, joint_pos, joint_vel[:, :4], joint_vel[:, 4:], self.prev_action],
             dim=-1,
         )
 

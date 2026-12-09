@@ -75,6 +75,28 @@ python -m wheelleg_rl.train --full --num-envs 256 --iterations 150 --exp full_v3
 - 回放：[release/full_v3_5bar.mp4](release/full_v3_5bar.mp4)
 - 权重：`release/full_v3_model_150.pt`
 
+## Windows 全保真包
+
+`release/wheelleg_windows_full.zip`（5.8 MB）包含：
+
+- `policy.onnx`：full_v4 / 28→6
+- `wheelbipe_full_train.xml`：37 刚体 + 五连杆 STL 碰撞
+- `wheelbipeV14_2.xml` + `meshes/`：完整 37 连杆显示
+- `play_full_cpu.py`：CPU MuJoCo 物理 + ONNX + 五连杆 MuJoCo 窗口
+
+Windows：
+
+```bat
+cd wheelleg_windows_full
+py -3.10 -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+python play_full_cpu.py --vx 0.3
+```
+
+这版的显示/碰撞是正确五连杆；策略是 full_v4 早期结果，速度跟踪还没调好，
+不是最终步态。
+
 ## 当前限制 / 下一步
 
 1. **还不是完整步态**：策略能在 0–0.3 m/s 指令下稳定站立/微速移动，
