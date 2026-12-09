@@ -42,7 +42,7 @@ class ActorCritic(nn.Module):
         dist = torch.distributions.Normal(mean, std)
         action = dist.sample()
         logp = dist.log_prob(action).sum(-1)
-        return action.clamp(-1.0, 1.0), logp, value
+        return action, logp, value
 
     @torch.no_grad()
     def value(self, obs: torch.Tensor) -> torch.Tensor:

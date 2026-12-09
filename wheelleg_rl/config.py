@@ -28,6 +28,7 @@ class EnvCfg:
     res_wheel: float = 7.0        # N*m
     res_hip: float = 15.0         # N*m
     res_leg: float = 100.0        # N
+    wheel_ff: float = 50.0        # rad/s per m/s, full-model feed-forward
 
     # command ranges
     cmd_vx: tuple[float, float] = (0.0, 0.3)

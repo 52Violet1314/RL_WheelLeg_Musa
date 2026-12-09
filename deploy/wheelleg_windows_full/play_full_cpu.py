@@ -113,14 +113,14 @@ def main():
             if args.steps and step >= args.steps:
                 break
 
-            a = np.clip(sess.run(None, {obs_name: obs()[None, :]})[0][0], -1.0, 1.0).astype(np.float32)
+            a = np.clip(sess.run(None, {obs_name: obs()[None, :]})[0][0], -10.0, 10.0).astype(np.float32)
             prev[:] = a
 
             leg_target = 0.5 * a[:4]
             tau_leg = np.clip(60.0 * (leg_target - sd.qpos[leg_q]) - 2.0 * sd.qvel[leg_d], -40.0, 40.0)
             for i, name in enumerate(leg_a):
                 sd.ctrl[aid(name)] = tau_leg[i]
-            wt = np.clip(10.0 * a[4:6], -100.0, 100.0)
+            wt = np.clip(10.0 * a[4:6] + 50.0 * args.vx, -100.0, 100.0)
             tau_w = np.clip(0.2 * (wt - sd.qvel[wheel_d]), -5.0, 5.0)
             for i, name in enumerate(wheel_a):
                 sd.ctrl[aid(name)] = tau_w[i]

@@ -183,9 +183,14 @@ def main():
     cfg.full = args.full
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (-0.3, 0.6)
+        cfg.env.cmd_vx = (0.2, 0.6)
         cfg.env.cmd_yaw = (-0.2, 0.2)
         cfg.env.cmd_height = (0.18, 0.22)
+        cfg.env.w_vx = 5.0
+        cfg.env.vx_sigma = 0.10
+        cfg.env.w_alive = 0.3
+        cfg.env.w_upright = 0.3
+        cfg.env.wheel_ff = 50.0
     train(cfg)
 
 

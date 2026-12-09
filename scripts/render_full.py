@@ -86,7 +86,7 @@ def main():
             action = torch.zeros(1, env.num_act, device=env.device)
         else:
             with torch.no_grad():
-                action = policy(obs)[0].clamp(-1.0, 1.0)
+                action = policy(obs)[0].clamp(-10.0, 10.0)
         obs, rew, term, timeout = env.step(action)
         qpos = env.qpos[0].detach().cpu().numpy()
         data.qpos[:] = qpos
