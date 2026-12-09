@@ -36,13 +36,29 @@ def main() -> None:
 
     txt = args.src.read_text()
 
-    # visual-only mesh geoms
-    txt = "\n".join(l for l in txt.splitlines() if '<geom type="mesh"' not in l)
-    # visual / asset / sensor blocks
+    # Keep the real five-bar link meshes as collision geoms.  Base, gimbal and
+    # the tiny guide brackets stay visual-only (we add a base box instead).
+    leg_tokens = (
+        "front1", "front2", "front3", "front4",
+        "rear1", "rear2", "spring1", "spring2",
+    )
+    kept: list[str] = []
+    for line in txt.splitlines():
+        if '<geom type="mesh"' in line:
+            if any(tok in line for tok in leg_tokens):
+                kept.append(line.replace('contype="0"', 'contype="2"'))
+            continue
+        kept.append(line)
+    txt = "\n".join(kept)
     txt = re.sub(r"\s*<visual>.*?</visual>", "", txt, flags=re.S)
-    txt = re.sub(r"\s*<asset>.*?</asset>", "", txt, flags=re.S)
     txt = re.sub(r"\s*<sensor>.*?</sensor>", "", txt, flags=re.S)
     txt = txt.replace(' material="floor_mat"', "")
+    # Drop mesh assets that are not used by the five-bar collision geoms
+    # (base/gimbal/guide/wheel meshes are not needed by the physics model).
+    txt = "\n".join(
+        l for l in txt.splitlines()
+        if ('<mesh name=' not in l) or any(tok in l for tok in leg_tokens)
+    )
 
     # floor: collide with everything (robot geoms have contype=2)
     txt = txt.replace(

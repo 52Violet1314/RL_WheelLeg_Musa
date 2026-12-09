@@ -46,7 +46,11 @@
 - 37 刚体、43 qpos / 42 DoF、6 个 `<connect>` 闭链约束
 - 8 执行器：2 轮 + 4 腿（rear1/front1）+ 2 云台
 - 质量 23.30 kg；初始轮子 z=0.06017，闭链误差 <0.06 mm
-- MJWarp `put_model` / `step` 实测通过
+- **五连杆碰撞**：rear1/rear2/front1–4/spring1–2 使用真实 STL 碰撞网格
+  （20 个 collision mesh），不是单杆胶囊；机器人 geom 之间关闭自碰撞
+- MJWarp `put_model` / `step` 实测通过（64 世界 20 步）
+- 显示：`scripts/render_full.py` 使用 `wheelbipeV14_2.xml` 的完整
+  37 连杆网格，回放 `runs/full_5bar.mp4`
 
 动作/观测照 reference `Wheelbipe_V14_2_CFG` 和 `wheelbipe25_v3`：
 
