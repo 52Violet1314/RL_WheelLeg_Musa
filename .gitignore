@@ -6,3 +6,7 @@ wheelleg_src/
 __pycache__/
 *.pyc
 deploy/wheelleg_windows/meshes_lqr/
+runs
+logs
+*.mudmp
+core_*
