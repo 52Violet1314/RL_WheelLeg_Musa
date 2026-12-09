@@ -1,0 +1,8 @@
+.venv/
+third_party/
+logs/
+runs/
+wheelleg_src/
+__pycache__/
+*.pyc
+deploy/wheelleg_windows/meshes_lqr/

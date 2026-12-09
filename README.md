@@ -1,0 +1,179 @@
+# Wheel-Leg RL on Moore Threads S4000
+
+轮腿机器人强化学习训练栈，面向 **MUSA**（MTT S4000）。参考
+[scutrobotlab/wheeled-legged_RL](https://github.com/scutrobotlab/wheeled-legged_RL)
+的任务/奖励设计，但仿真后端从 Isaac Sim/Isaac Lab 换成 **MuJoCo Warp MUSA**，
+因为 Isaac Sim 的 PhysX/OptiX 依赖 CUDA，无法在 S4000 上运行。
+
+## 技术栈
+
+| 层 | 选择 | 说明 |
+|---|---|---|
+| GPU | MTT S4000 × 1（`musa:0`） | 驱动 5.2 / MUSA SDK 5.2，`mp_22` |
+| 深度学习 | PyTorch 2.11 + torch_musa | 已预装，`torch.musa.is_available()=True` |
+| 物理仿真 | [MuJoCo Warp MUSA](https://github.com/MooreThreads/mujoco_warp_musa) | MJWarp 3.6 的 MUSA 移植，基于 warp-musa 1.12 |
+| 机器人模型 | `assets/wheelbipe/wheelbipe_lqr.xml` | 6 执行器：2 轮 + 2 髋 + 2 腿长 |
+| 算法 | PPO (rsl_rl 风格) | 纯 PyTorch，跑在 torch-MUSA |
+
+> MT Lambda-Sim 用于高保真 USD 场景、渲染和 Sim2Real 验证，不作为大规模
+> 并行 PPO 的采样后端。
+
+## 已验证（2026-12-09）
+
+- `warp-musa 1.12.0` 在 S4000 / `mp_22` / 驱动 5.2 上编译并识别 `musa:0`
+- `mujoco_warp 3.6.0` 跑通轮腿简化模型，1024 环境约 **10k env-steps/s**
+- 单卡 1024 环境、24 步 rollout 时约 2.5–3 s/iteration
+- `base_v1`（旧 base）149 次迭代：`rew≈570 / 存活≈300 步`
+- `base_v2`（横滚补偿 + 更强腿长 PD + 课程）350 次迭代：
+  `rew≈2059 / 存活≈838 步（16.8 s）`
+- `base_v3`（速度奖励 + 大轮端残差）150 次迭代：
+  `rew≈2743 / 存活≈968 步（19.4 s）`，这是当前 `runs/best_policy.pt`
+- 在 0–0.3 m/s 指令下评估：100% 存活 300 步，速度误差约 0.2 m/s；
+  超过 0.3 m/s 超出简化模型包线，会退化为站立
+- 回放视频：`runs/play_best.mp4`（500 控制步 / 10 s，CPU MuJoCo + OSMesa 无头渲染）
+
+## 当前限制 / 下一步
+
+1. **还不是完整步态**：策略能在 0–0.3 m/s 指令下稳定站立/微速移动，
+   但速度跟踪误差仍有 ~0.2 m/s。下一步建议用你仓库的 `sim_lqr.py`
+   作为老师做行为克隆（BC）预训练，再用 PPO 残差微调。
+2. **简化模型 vs 全保真模型**：当前用 `wheelbipe_lqr.xml`（6 执行器）
+   训练；全保真 `wheelbipeV14_2.xml`（37 刚体 + 6 球铰闭链）保留在
+   `assets/wheelbipe/`，下一步用它验证 5 连杆/闭链动力学。
+3. **域随机化/地形/状态机**：尚未接入质量/摩擦/延迟随机化、粗糙地形、
+   腾空-落地状态机。
+4. **部署映射**：策略输出 6 维 `[TwL, TbL, F0L, TwR, TbR, F0R]`，
+   与 `sim_lqr.py` 的 VMC 接口一致；实机需要把虚拟腿力/髋力矩通过
+   5 连杆 VMC 雅可比映射到 4 个腿部电机。
+
+## 目录
+
+```
+assets/wheelbipe/
+  wheelbipe_lqr.xml       # 控制简化模型（2 髋 + 2 腿长滑移 + 2 轮）
+  wheelbipeV14_2.xml      # 全保真模型（37 刚体 + 6 球铰闭链）
+  wheelbipe_train.xml     # 去视觉网格的训练模型
+wheelleg_rl/
+  env.py                  # MJWarp 向量化环境
+  ppo.py                  # Actor-Critic + rollout buffer
+  train.py                # 训练入口
+scripts/
+  make_train_model.py     # 从 lqr 模型生成训练模型
+  smoke_env.py            # 冒烟测试
+  eval_policy.py          # 多指令评估
+  plot_training.py        # 训练曲线
+  check_env.py            # 版本/设备检查
+  render_play.py          # 无桌面回放/录制（CPU MuJoCo + OSMesa）
+docs/
+  headless_visualization.md  # SSH / JupyterLab 下看训练和机器人
+patches/
+  warp-musa-s4000.patch   # 2 GiB 容器下的 warp-musa 构建补丁
+```
+
+## 环境
+
+```bash
+# 已构建好的 venv
+source .venv/bin/activate
+
+# 重新构建 MuJoCo Warp MUSA（首次约 20-40 分钟）
+export WARP_BUILD_PARALLEL=1          # 容器只有 2 GB 内存
+# 复用已解压的 LLVM，避免每次 pip 构建重复下载
+export CMAKE_ARGS="-DWARP_LLVM_PREBUILT_DIR=$PWD/third_party/warp-musa/build/_deps/llvm_prebuilt-src"
+pip install -e third_party/warp-musa -v
+# --no-deps：避免 pip 再去 GitHub 拉 warp-musa 并重编译
+pip install -e third_party/mujoco_warp_musa --no-deps -v
+```
+
+验证：
+
+```bash
+python -c "import warp as wp; wp.init(); print(wp.get_devices())"
+python scripts/smoke_env.py --num-envs 8
+```
+
+## 训练
+
+```bash
+# 单卡，1024 环境；日志/权重会写到数据盘（runs -> /root/gpufree-data/...）
+python -m wheelleg_rl.train --num-envs 1024 --iterations 1000 --exp base_v2
+
+# 从 checkpoint 继续，并重置探索噪声（用于换 base/课程后微调）
+python -m wheelleg_rl.train --num-envs 1024 --iterations 1000 --exp base_v2 \
+  --resume runs/base_v1/model_100.pt --reset-std
+```
+
+观测 29 维：投影重力 3、机体系角速度 3、机体系线速度 3、髋/腿长位置 4、
+关节速度 6、上一帧动作 6、指令 3（vx / yaw rate / 高度）、高度 1。
+
+动作 6 维，采用 **base prior + residual RL**：
+
+- base：轮速 PD（pitch/pitch rate/速度误差）+ 髋关节阻尼 + 腿长 PD
+- residual：左右轮 ±3 N·m、左右髋 ±10 N·m、左右腿 ±80 N
+
+这样训练初期就有稳定站立信号，策略只需学习速度/偏航跟踪和扰动补偿。
+
+## 速度包线（重要）
+
+在简化模型上跑你仓库的 LQR 老师（`sim_lqr.py`，2000 步 / 2 s）实测：
+
+| 指令 | 实际平均速度 |
+|---|---|
+| 0.2 m/s | 0.09 m/s |
+| 0.5 m/s | 0.19 m/s |
+| 1.0 m/s | 0.28 m/s |
+
+所以简化模型的现实速度区间是 **0–0.3 m/s**；让 RL 追 1.0 m/s 会导致
+“站着不动”成为更优策略。训练/评估指令应放在 0–0.3，等换全保真模型
+（37 刚体）后再扩大。
+
+## 评估
+
+```bash
+# 多组 vx / yaw / 高度指令，输出存活率、平均回报和速度误差
+python scripts/eval_policy.py --ckpt runs/base_v2/last.pt \
+  --vx 0.0 0.5 1.0 --yaw 0.0 0.3 --height 0.20
+
+# 解析训练日志并画曲线
+python scripts/plot_training.py logs/train_base_v2.log
+```
+
+## 可视化（SSH / JupyterLab，无桌面）
+
+不需要远程桌面：训练曲线用 TensorBoard 或 Jupyter 内联刷新，机器人回放用
+CPU MuJoCo + OSMesa 离屏渲染成 mp4，直接在 JupyterLab 文件浏览器里播放。
+
+```bash
+# 1) 训练时写 TensorBoard 事件
+python -m wheelleg_rl.train --num-envs 1024 --iterations 500 --exp base_v3 --tb
+tensorboard --logdir runs --port 6006 --bind_all
+# 本机: ssh -L 6006:127.0.0.1:6006 <user>@<server> 然后打开 http://127.0.0.1:6006
+
+# 2) 回放一个 checkpoint（mp4，可在 notebook 里用 IPython.display.Video 播放）
+python scripts/render_play.py --ckpt runs/base_v2/last.pt \
+  --out runs/base_v2/play.mp4 --vx 0.5 --steps 1000
+
+# 3) 在 notebook（内核 wheelleg (.venv)）里实时看
+%run scripts/render_play.py --ckpt runs/base_v2/last.pt --live --steps 0
+```
+
+完整说明（端口转发、实时刷新、Xvfb + noVNC 交互窗口、常见错误）见
+[`docs/headless_visualization.md`](docs/headless_visualization.md)。
+
+## 存储
+
+- `/workspace` 在 30 GB overlay 根盘上，当前约 1.7 GB。
+- `/root/gpufree-data` 是 49 GB 数据盘；`runs/`、`logs/` 已软链接到
+  `/root/gpufree-data/wheelleg/`，checkpoint 和训练日志不会占根盘。
+- 代码本身仍建议定期备份到数据盘，overlay 在容器重建时不一定保留。
+
+## 已知限制
+
+- 当前先在简化模型上训练；全保真 37 刚体闭链模型后续用于验证/渲染。
+- 域随机化、地形课程、腾空/落地状态机尚未接入。
+- S4000 的 `mp_22` 架构不在 warp-musa 官方验证列表（S5000 / mp_31）内，
+  本仓库的构建/冒烟结果会记录在 `logs/`。
+- 本容器 `memory.max=2 GiB`，`volume_builder.mu` 单个编译单元会 OOM。
+  仓库用 `warp/native/volume_builder_stub.cpp` 替代（只影响 `warp.Volume`，
+  不影响 MJWarp 刚体仿真）；有更大内存的机器时删除该 stub、恢复
+  `volume_builder.mu` 即可。

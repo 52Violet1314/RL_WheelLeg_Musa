@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+from pathlib import Path
+
+import torch
+
+from .config import EnvCfg, PpoCfg, TrainCfg
+from .env import WheelbipeEnv
+from .ppo import ActorCritic, RolloutBuffer
+
+
+def _apply_curriculum(env, it: int) -> None:
+    """Widen command ranges as the policy learns to stay upright."""
+    if it < 50:
+        env.cfg.cmd_vx = (0.0, 0.15)
+        env.cfg.cmd_yaw = (0.0, 0.05)
+        env.cfg.cmd_height = (0.19, 0.205)
+    elif it < 150:
+        env.cfg.cmd_vx = (0.0, 0.25)
+        env.cfg.cmd_yaw = (0.0, 0.15)
+        env.cfg.cmd_height = (0.18, 0.21)
+    else:
+        env.cfg.cmd_vx = (-0.05, 0.3)
+        env.cfg.cmd_yaw = (-0.1, 0.2)
+        env.cfg.cmd_height = (0.18, 0.21)
+
+
+def train(cfg: TrainCfg):
+    torch.manual_seed(cfg.seed)
+    torch.musa.manual_seed(cfg.seed)
+
+    env = WheelbipeEnv(cfg.env)
+    policy = ActorCritic(env.num_obs, env.num_act, cfg.ppo).to(env.device)
+    optim = torch.optim.Adam(policy.parameters(), lr=cfg.ppo.learning_rate)
+
+    if cfg.resume:
+        ckpt = torch.load(cfg.resume, map_location=env.device)
+        policy.load_state_dict(ckpt["policy"])
+        if cfg.reset_std:
+            policy.log_std.data.fill_(torch.log(torch.tensor(cfg.ppo.init_noise_std)).item())
+        print(f"resumed policy from {cfg.resume} (iter={ckpt.get('iter')})", flush=True)
+
+    n_steps = cfg.ppo.num_steps_per_env
+    buf = RolloutBuffer(n_steps, env.n, env.num_obs, env.num_act, env.device)
+
+    out = Path(cfg.out_dir) / cfg.experiment
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "config.json").write_text(json.dumps({"env": cfg.env.__dict__, "ppo": cfg.ppo.__dict__, "seed": cfg.seed}, indent=2))
+
+    writer = None
+    if cfg.tensorboard:
+        try:
+            from torch.utils.tensorboard import SummaryWriter
+
+            writer = SummaryWriter(log_dir=str(out / "tb"))
+            print(f"tensorboard logdir: {out / 'tb'}", flush=True)
+        except ImportError:
+            print("tensorboard is not installed; continue without it", flush=True)
+
+    obs = env.reset_all()
+    t0 = time.time()
+    ep_rewards = torch.zeros(env.n, device=env.device)
+    ep_lengths = torch.zeros(env.n, device=env.device)
+    finished_rewards: list[float] = []
+    finished_lengths: list[float] = []
+
+    for it in range(1, cfg.max_iterations + 1):
+        if cfg.curriculum:
+            _apply_curriculum(env, it)
+        buf.step = 0
+        for _ in range(n_steps):
+            with torch.no_grad():
+                action, logp, value = policy.act(obs)
+            next_obs, rew, terminated, timeout = env.step(action)
+            with torch.no_grad():
+                next_value = policy.value(next_obs)
+            buf.add(obs, action, logp, value, next_value, rew, terminated)
+            ep_rewards += rew
+            ep_lengths += 1
+            done = terminated | timeout
+            if bool(done.any()):
+                finished_rewards.extend(ep_rewards[done].cpu().tolist())
+                finished_lengths.extend(ep_lengths[done].cpu().tolist())
+                ep_rewards[done] = 0
+                ep_lengths[done] = 0
+            obs = env.reset_done(done) if bool(done.any()) else next_obs
+
+        adv, returns = buf.compute_gae(cfg.ppo.gamma, cfg.ppo.lam)
+        obs_flat = buf.flatten(buf.obs)
+        act_flat = buf.flatten(buf.actions)
+        logp_flat = buf.logp.reshape(-1)
+        adv_flat = adv.reshape(-1)
+        ret_flat = returns.reshape(-1)
+        adv_flat = (adv_flat - adv_flat.mean()) / (adv_flat.std() + 1e-8)
+
+        n = obs_flat.shape[0]
+        mb_size = n // cfg.ppo.num_mini_batches
+        idx = torch.randperm(n, device=env.device)
+        policy.train()
+        for _ in range(cfg.ppo.num_learning_epochs):
+            for k in range(cfg.ppo.num_mini_batches):
+                sl = idx[k * mb_size : (k + 1) * mb_size]
+                new_logp, entropy, values = policy.evaluate(obs_flat[sl], act_flat[sl])
+                ratio = torch.exp(new_logp - logp_flat[sl])
+                a = adv_flat[sl]
+                surr = torch.min(ratio * a, torch.clamp(ratio, 1 - cfg.ppo.clip_param, 1 + cfg.ppo.clip_param) * a)
+                actor_loss = -surr.mean()
+                value_loss = ((values - ret_flat[sl]) ** 2).mean()
+                loss = actor_loss + cfg.ppo.value_loss_coef * value_loss - cfg.ppo.entropy_coef * entropy.mean()
+                optim.zero_grad(set_to_none=True)
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(policy.parameters(), cfg.ppo.max_grad_norm)
+                optim.step()
+        policy.eval()
+
+        if it % cfg.log_interval == 0:
+            dt = time.time() - t0
+            t0 = time.time()
+            mean_r = sum(finished_rewards[-100:]) / max(1, len(finished_rewards[-100:]))
+            mean_l = sum(finished_lengths[-100:]) / max(1, len(finished_lengths[-100:]))
+            fps = n_steps * env.n / dt
+            print(
+                f"[{it:5d}] fps={fps:8.0f}  "
+                f"rew={mean_r:7.2f}  len={mean_l:6.1f}  "
+                f"vloss={value_loss.item():.3f}  ent={entropy.mean().item():.3f}",
+                flush=True,
+            )
+            if writer is not None:
+                writer.add_scalar("rollout/return", mean_r, it)
+                writer.add_scalar("rollout/episode_length", mean_l, it)
+                writer.add_scalar("rollout/fps", fps, it)
+                writer.add_scalar("loss/value", value_loss.item(), it)
+                writer.add_scalar("loss/entropy", entropy.mean().item(), it)
+                writer.add_scalar("time/iter_seconds", dt, it)
+
+        if it % cfg.save_interval == 0:
+            torch.save(
+                {"policy": policy.state_dict(), "obs_dim": env.num_obs, "act_dim": env.num_act, "iter": it},
+                out / f"model_{it}.pt",
+            )
+            torch.save({"policy": policy.state_dict(), "obs_dim": env.num_obs, "act_dim": env.num_act, "iter": it}, out / "last.pt")
+
+    torch.save({"policy": policy.state_dict(), "obs_dim": env.num_obs, "act_dim": env.num_act, "iter": cfg.max_iterations}, out / "last.pt")
+    if writer is not None:
+        writer.close()
+    print("done ->", out)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--exp", default="wheelbipe_flat")
+    ap.add_argument("--iterations", type=int, default=2000)
+    ap.add_argument("--num-envs", type=int, default=2048)
+    ap.add_argument("--save-interval", type=int, default=50)
+    ap.add_argument("--device", default="musa:0")
+    ap.add_argument("--resume", default=None)
+    ap.add_argument("--reset-std", action="store_true")
+    ap.add_argument("--tb", action="store_true", help="write TensorBoard events to runs/<exp>/tb")
+    args = ap.parse_args()
+
+    cfg = TrainCfg(experiment=args.exp, max_iterations=args.iterations, save_interval=args.save_interval)
+    cfg.env.nworld = args.num_envs
+    cfg.env.device = args.device
+    cfg.resume = args.resume
+    cfg.reset_std = args.reset_std
+    cfg.tensorboard = args.tb
+    train(cfg)
+
+
+if __name__ == "__main__":
+    main()

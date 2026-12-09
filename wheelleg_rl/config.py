@@ -1,0 +1,94 @@
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass
+class EnvCfg:
+    xml: str = str(ROOT / "assets" / "wheelbipe" / "wheelbipe_train.xml")
+    nworld: int = 1024
+    device: str = "musa:0"
+    sim_dt: float = 0.005
+    frame_skip: int = 4           # 50 Hz control
+    use_graph: bool = True        # capture one physics step as a MUSA graph
+    episode_s: float = 20.0
+    # observation noise (rad / m / m/s)
+    obs_noise: float = 0.0
+
+    # actuator mapping
+    wheel_tau: float = 7.0        # N*m
+    hip_tau: float = 20.0         # N*m
+    leg_force_nominal: float = 98.0   # N per leg, supports ~20 kg
+    leg_force_scale: float = 150.0
+    # residual RL around a hand-tuned balance prior
+    use_base: bool = True
+    res_wheel: float = 7.0        # N*m
+    res_hip: float = 15.0         # N*m
+    res_leg: float = 100.0        # N
+
+    # command ranges
+    cmd_vx: tuple[float, float] = (0.0, 0.3)
+    cmd_yaw: tuple[float, float] = (0.0, 0.2)
+    cmd_height: tuple[float, float] = (0.18, 0.21)
+
+    # termination
+    min_height: float = 0.15
+    max_roll: float = 0.6
+    max_pitch: float = 0.7
+
+    # reward scales
+    w_alive: float = 0.5
+    w_vx: float = 1.5
+    w_yaw: float = 0.8
+    w_height: float = 0.3
+    w_upright: float = 0.3
+    w_action_rate: float = 0.01
+    w_joint_vel: float = 0.0005
+    termination_penalty: float = 0.0
+    vx_sigma: float = 0.15
+    yaw_sigma: float = 0.15
+
+    # convenience
+    @property
+    def control_dt(self) -> float:
+        return self.sim_dt * self.frame_skip
+
+    @property
+    def max_episode_steps(self) -> int:
+        return int(round(self.episode_s / self.control_dt))
+
+
+@dataclass
+class PpoCfg:
+    num_steps_per_env: int = 24
+    num_learning_epochs: int = 5
+    num_mini_batches: int = 4
+    gamma: float = 0.99
+    lam: float = 0.95
+    clip_param: float = 0.2
+    entropy_coef: float = 0.012
+    value_loss_coef: float = 1.0
+    max_grad_norm: float = 1.0
+    learning_rate: float = 3.0e-4
+    desired_kl: float = 0.01
+    hidden_dims: tuple[int, ...] = (512, 256, 128)
+    init_noise_std: float = 0.1
+
+
+@dataclass
+class TrainCfg:
+    seed: int = 1
+    max_iterations: int = 2000
+    save_interval: int = 50
+    curriculum: bool = True
+    log_interval: int = 1
+    out_dir: str = str(ROOT / "runs")
+    experiment: str = "wheelbipe_flat"
+    resume: str | None = None
+    reset_std: bool = False
+    tensorboard: bool = False
+    env: EnvCfg = field(default_factory=EnvCfg)
+    ppo: PpoCfg = field(default_factory=PpoCfg)

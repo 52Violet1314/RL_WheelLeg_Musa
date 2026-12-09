@@ -1,0 +1,67 @@
+<mujoco model="wheelbipe_lqr">
+  <compiler angle="radian" meshdir="meshes_lqr" autolimits="true"/>
+  <option timestep="0.001" solver="Newton" iterations="80" cone="elliptic" jacobian="dense" integrator="implicitfast"/>
+  <default>
+    <geom friction="1.2 0.002 0.0001" solref="0.01 1" solimp="0.95 0.99 0.0005"/>
+  </default>
+  <worldbody>
+    <geom name="floor" type="plane" size="8 8 0.1" friction="1.5 0.002 0.0001" condim="3" conaffinity="3"/>
+    <geom name="step" type="box" size="1 0.5 0.1" pos="1.8 0 0.1" friction="1.5 0.002 0.0001" condim="3" conaffinity="3"/>
+    <light pos="0 0 4" dir="0 0 -1" castshadow="false"/>
+    <body name="base_link" pos="0 0 0.18483">
+      <freejoint name="root"/>
+      <inertial pos="0.00586322 -0.00125213 0.00237674" mass="16.861872" diaginertia="0.331355 0.345251 0.423045" quat="0.753057 -0.657487 -0.00358865 -0.0245648"/>
+      <!-- Low-friction underside: passive skid rollers let the chassis slide
+           along the floor or the step rather than snagging on its base. -->
+      <geom name="base_collision" type="box" size="0.25 0.27 0.085" pos="0.0075 0 -0.04" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.2 0.8 0.25 0.10" group="3"/>
+      <geom name="base_roller_fl" type="sphere" size="0.012" pos="0.205 0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
+      <geom name="base_roller_fr" type="sphere" size="0.012" pos="0.205 -0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
+      <geom name="base_roller_rl" type="sphere" size="0.012" pos="-0.205 0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
+      <geom name="base_roller_rr" type="sphere" size="0.012" pos="-0.205 -0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
+      <body name="left_leg" pos="0 0.174 0">
+        <joint name="left_hip_joint" type="hinge" axis="0 1 0" range="-1.75 1.75" armature="0.002" damping="0.05"/>
+        <inertial pos="0.00330501 0.024025 -0.062415" mass="1.06781" diaginertia="0.00041004 0.00180096 0.00180096" quat="0.415652 0.593221 0.572043 -0.384822"/>
+        <body name="left_leg_ext" pos="0.00661001 0.04805 -0.12483">
+          <joint name="left_legslide_joint" type="slide" axis="0.052878 0 -0.998601" range="-0.05 0.330" damping="40"/>
+          <inertial pos="0 0 0" mass="0.001" diaginertia="1e-6 1e-6 1e-6"/>
+          <body name="left_wheel" pos="0 0 0">
+            <joint name="left_wheel_joint" type="hinge" axis="0 1 0" armature="0.0002" damping="0.05"/>
+            <inertial pos="0.00015349 -0.0202192 -0.00011469" mass="0.512084" diaginertia="0.00038826 0.000390216 0.000633064"/>
+            <geom name="left_wheel_geom" type="cylinder" size="0.06 0.022" euler="1.5707963268 0 0" pos="0.00015349 -0.0202192 -0.00011469" rgba="0.08 0.08 0.08 0" friction="1.5 0.002 0.0001"/>
+          </body>
+        </body>
+      </body>
+      <body name="right_leg" pos="0 -0.174 0">
+        <joint name="right_hip_joint" type="hinge" axis="0 1 0" range="-1.75 1.75" armature="0.002" damping="0.05"/>
+        <inertial pos="0.00330501 -0.024025 -0.062415" mass="1.04415" diaginertia="0.000400955 0.00176105 0.00176105" quat="0.593221 0.415652 0.384822 -0.572043"/>
+        <body name="right_leg_ext" pos="0.00661001 -0.04805 -0.12483">
+          <joint name="right_legslide_joint" type="slide" axis="0.052878 0 -0.998601" range="-0.05 0.330" damping="40"/>
+          <inertial pos="0 0 0" mass="0.001" diaginertia="1e-6 1e-6 1e-6"/>
+          <body name="right_wheel" pos="0 0 0">
+            <joint name="right_wheel_joint" type="hinge" axis="0 1 0" armature="0.0002" damping="0.05"/>
+            <inertial pos="0.00017786 0.0202192 -7.128e-05" mass="0.512084" diaginertia="0.000388256 0.00039021 0.000633064"/>
+            <geom name="right_wheel_geom" type="cylinder" size="0.06 0.022" euler="1.5707963268 0 0" pos="0.00017786 0.0202192 -7.128e-05" rgba="0.08 0.08 0.08 0" friction="1.5 0.002 0.0001"/>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+  <statistic center="0 0 0.19" extent="0.55"/>
+  <actuator>
+    <motor name="left_wheel_motor" joint="left_wheel_joint" gear="1" ctrlrange="-7 7"/>
+    <motor name="left_hip_motor" joint="left_hip_joint" gear="1" ctrlrange="-20 20"/>
+    <motor name="left_leg_motor" joint="left_legslide_joint" gear="1" ctrlrange="-200 300"/>
+    <motor name="right_wheel_motor" joint="right_wheel_joint" gear="1" ctrlrange="-7 7"/>
+    <motor name="right_hip_motor" joint="right_hip_joint" gear="1" ctrlrange="-20 20"/>
+    <motor name="right_leg_motor" joint="right_legslide_joint" gear="1" ctrlrange="-200 300"/>
+  </actuator>
+  <sensor>
+    <framequat name="body_quat" objtype="body" objname="base_link"/>
+    <framepos name="body_pos" objtype="body" objname="base_link"/>
+    <framelinvel name="body_linvel" objtype="body" objname="base_link"/>
+    <frameangvel name="body_angvel" objtype="body" objname="base_link"/>
+  </sensor>
+  <keyframe>
+    <key name="home" qpos="0 0 0.18483 1 0 0 0 0 0 0 0 0 0"/>
+  </keyframe>
+</mujoco>
