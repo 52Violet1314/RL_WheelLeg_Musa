@@ -172,6 +172,8 @@ def main():
     ap.add_argument("--reset-std", action="store_true")
     ap.add_argument("--tb", action="store_true", help="write TensorBoard events to runs/<exp>/tb")
     ap.add_argument("--full", action="store_true", help="use the 37-body full model")
+    ap.add_argument("--lr", type=float, default=None)
+    ap.add_argument("--entropy", type=float, default=None)
     args = ap.parse_args()
 
     cfg = TrainCfg(experiment=args.exp, max_iterations=args.iterations, save_interval=args.save_interval)
@@ -181,6 +183,10 @@ def main():
     cfg.reset_std = args.reset_std
     cfg.tensorboard = args.tb
     cfg.full = args.full
+    if args.lr is not None:
+        cfg.ppo.learning_rate = args.lr
+    if args.entropy is not None:
+        cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
         cfg.env.cmd_vx = (0.2, 0.6)
