@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 
+import numpy as np
 import torch
 
 try:
@@ -119,6 +120,22 @@ class FullWheelbipeEnv:
         self.prev_action = torch.zeros(self.n, self.num_act, device=self.device)
         self.cmd = torch.zeros(self.n, 3, device=self.device)
 
+        self.ref = None
+        if cfg.ref_path:
+            d = np.load(cfg.ref_path)
+            self.ref_cmd = torch.tensor(d["cmd"], dtype=torch.float32, device=self.device)
+            self.ref_vx = torch.tensor(d["vx"], dtype=torch.float32, device=self.device)
+            # teacher overshoots on flat ground; do not ask the student to
+            # exceed the commanded speed
+            self.ref_vx = torch.minimum(self.ref_vx, self.ref_cmd)
+            self.ref_h = torch.tensor(d["height"], dtype=torch.float32, device=self.device)
+            # teacher theta uses atan2(x,-z); full env uses atan2(-x,-z)
+            self.ref_theta = -torch.tensor(
+                np.stack([d["theta_l"], d["theta_r"]], axis=1), dtype=torch.float32, device=self.device
+            )
+            self.ref_idx = torch.zeros(self.n, dtype=torch.long, device=self.device)
+            self._pick_ref()
+
         self._lo = torch.tensor([-7.0, -20.0, -200.0] * 2, device=self.device)
         self._hi = torch.tensor([7.0, 20.0, 300.0] * 2, device=self.device)
 
@@ -132,6 +149,14 @@ class FullWheelbipeEnv:
             wp.synchronize()
 
     # ------------------------------------------------------------------ reset
+    def _pick_ref(self, idx=None) -> None:
+        if self.ref is None and not hasattr(self, "ref_cmd"):
+            return
+        if idx is None:
+            self.ref_idx[:] = (self.cmd[:, 0:1] - self.ref_cmd.unsqueeze(0)).abs().argmin(dim=1)
+        else:
+            self.ref_idx[idx] = (self.cmd[idx, 0:1] - self.ref_cmd.unsqueeze(0)).abs().argmin(dim=1)
+
     def _sample_initial(self, n: int):
         c = self.cfg
         r = lambda lo, hi: torch.empty(n, device=self.device).uniform_(lo, hi)  # noqa: E731
@@ -155,6 +180,8 @@ class FullWheelbipeEnv:
         self.qfrc_applied[idx] = 0.0
         self.time[idx] = 0.0
         self.cmd[idx] = cmd
+        if hasattr(self, "ref_cmd"):
+            self._pick_ref(idx)
         self.prev_action[idx] = 0.0
         self.leg_ang[idx] = self.leg_trim
         self.episode_steps[idx] = 0
@@ -257,6 +284,15 @@ class FullWheelbipeEnv:
         rew = rew + c.w_yaw * torch.exp(-((wz - self.cmd[:, 1]) ** 2) / 0.25)
         rew = rew + c.w_height * torch.exp(-((h - self.cmd[:, 2]) ** 2) / 0.0025)
         rew = rew + c.w_upright * torch.clamp(1.0 - (grav[:, 0] ** 2 + grav[:, 1] ** 2) / 0.2, 0.0, 1.0)
+        if hasattr(self, "ref_cmd"):
+            rv = self.ref_vx[self.ref_idx]
+            rh = self.ref_h[self.ref_idx]
+            rt = self.ref_theta[self.ref_idx]
+            rew = rew + c.w_ref_vx * torch.exp(-((vx - rv) ** 2) / c.ref_vx_sigma)
+            rew = rew + c.w_ref_h * torch.exp(-((h - rh) ** 2) / c.ref_h_sigma)
+            rew = rew + c.w_ref_leg * torch.exp(
+                -((self.leg_ang[:, 0] - rt[:, 0]) ** 2 + (self.leg_ang[:, 1] - rt[:, 1]) ** 2) / c.ref_leg_sigma
+            )
         rew = rew - c.w_action_rate * ((action - prev_action) ** 2).mean(dim=-1)
         rew = rew - c.w_joint_vel * (self.qvel[:, self.leg_dadr] ** 2).mean(dim=-1)
 

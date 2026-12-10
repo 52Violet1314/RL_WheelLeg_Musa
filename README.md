@@ -293,3 +293,18 @@ python scripts/render_play.py --ckpt runs/base_v2/last.pt \
 
 > 20 N·m 解决了 15 N·m 的“后溜/低头”，但没有解决“愿不愿意走”。
 > 继续加力矩收益很小，下一步应该用 reference trajectory 或分层速度控制。
+
+### v14：Stage C 参考跟踪（20 N·m）
+
+- LQR 平地稳态参考：vx 0.013/0.282/0.535，高度 0.185，腿摆 +0.044/+0.038/+0.032
+- 参考速度 clip 到指令（0/0.2/0.4），`ref_vx_sigma=0.1`，避免奖励饱和
+- 从 v12 model_400 续训 400 iter，512 环境，20 N·m
+- model_400：cmd 0.1/0.2/0.4 → 实际 **0.10 / 0.13 / 0.22 m/s**
+- 腿摆 0.041、roll 0.003、pitch 0.092、腿部饱和 56%、轮子 17%
+- **第一个 20 N·m 下“腿直 + 能走”的版本**
+- 回放：[release/full_v14_5bar.mp4](release/full_v14_5bar.mp4)
+- 权重：`release/full_v14_model_400.pt`
+- 参考：`release/lqr_refs.npz`
+
+> 速度仍低于参考（0.4 指令只到 0.22），但不再站着不动，腿摆也保住了。
+> 下一步：提高参考速度/课程，或把 ref_vx 权重/舵机响应再调。

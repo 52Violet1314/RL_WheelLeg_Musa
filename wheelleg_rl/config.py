@@ -57,6 +57,13 @@ class EnvCfg:
     termination_penalty: float = 0.0
     vx_sigma: float = 0.15
     yaw_sigma: float = 0.15
+    ref_path: str | None = None
+    w_ref_vx: float = 5.0
+    w_ref_h: float = 1.0
+    w_ref_leg: float = 3.0
+    ref_vx_sigma: float = 0.05
+    ref_h_sigma: float = 0.0025
+    ref_leg_sigma: float = 0.1
 
     # convenience
     @property
