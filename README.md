@@ -271,3 +271,11 @@ python scripts/render_play.py --ckpt runs/base_v2/last.pt \
 
 > 15 N·m 额定下，策略能保住腿摆/roll，但没有余量维持 pitch 和前进；
 > 这不是训练没收敛，是力矩上限约束。Windows 包暂时仍保留 v7 能走版本。
+
+## Reference learning（Stage A）
+
+用你仓库的 `sim_lqr.py` 做 LQR 老师、BC 学生的实验记录：
+
+- 文档：[docs/stage_a_bc.md](docs/stage_a_bc.md)
+- 数据/权重：`release/bc_lqr/`
+- 结论：同仿真器 BC 可复现老师大部分行为；跨仿真器（MuJoCo CPU 老师 → MJWarp 学生）动作克隆不成立，老师在线控制 MJWarp 同款模型也会在 0.145 s 摔。

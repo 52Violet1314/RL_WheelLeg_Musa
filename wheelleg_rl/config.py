@@ -17,6 +17,8 @@ class EnvCfg:
     episode_s: float = 20.0
     # observation noise (rad / m / m/s)
     obs_noise: float = 0.0
+    obs_leg_angle: bool = False
+    leg_trim: float | None = None
 
     # actuator mapping
     wheel_tau: float = 7.0        # N*m

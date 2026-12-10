@@ -111,7 +111,7 @@ class WheelbipeEnv:
         self.qfrc_applied = wp.to_torch(self.d.qfrc_applied)
 
         self.n = cfg.nworld
-        self.num_obs = 29
+        self.num_obs = 29 + (2 if cfg.obs_leg_angle else 0)
         self.num_act = 6
         self.use_graph = cfg.use_graph
         self.graph = None
@@ -150,6 +150,25 @@ class WheelbipeEnv:
         self.base_id = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, "base_link")
         self.lwheel_id = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, "left_wheel")
         self.rwheel_id = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, "right_wheel")
+
+        self.obs_leg_angle = cfg.obs_leg_angle
+        self.leg_ang = torch.zeros(self.n, 2, device=self.device)
+        if self.obs_leg_angle:
+            self.xpos = wp.to_torch(self.d.xpos)
+            self.lhip_id = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, "left_leg")
+            self.rhip_id = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, "right_leg")
+            if cfg.leg_trim is not None:
+                trim = float(cfg.leg_trim)
+                trims = [trim, trim]
+            else:
+                d0 = mujoco.MjData(self.mjm)
+                mujoco.mj_forward(self.mjm, d0)
+                trims = []
+                for hip, wheel in ((self.lhip_id, self.lwheel_id), (self.rhip_id, self.rwheel_id)):
+                    v = d0.xpos[wheel] - d0.xpos[hip]
+                    trims.append(math.atan2(float(v[0]), -float(v[2])))
+            self.leg_trim = torch.tensor(trims, dtype=torch.float32, device=self.device)
+            self.leg_ang[:] = self.leg_trim
 
     # ------------------------------------------------------------------ reset
     def _sample_initial(self, n: int):
@@ -203,6 +222,8 @@ class WheelbipeEnv:
         self.time[idx] = 0.0
         self.cmd[idx] = cmd
         self.prev_action[idx] = 0.0
+        if self.obs_leg_angle:
+            self.leg_ang[idx] = self.leg_trim
         self.episode_steps[idx] = 0
 
     def reset_all(self) -> torch.Tensor:
@@ -219,6 +240,11 @@ class WheelbipeEnv:
         return self._last_obs
 
     # -------------------------------------------------------------- observation
+    def _compute_leg_ang(self) -> None:
+        for i, (hip, wheel) in enumerate(((self.lhip_id, self.lwheel_id), (self.rhip_id, self.rwheel_id))):
+            v = self.xpos[:, wheel] - self.xpos[:, hip]
+            self.leg_ang[:, i] = torch.atan2(v[:, 0], -v[:, 2])
+
     def _obs(self) -> torch.Tensor:
         c = self.cfg
         q = self.qpos
@@ -233,10 +259,10 @@ class WheelbipeEnv:
         joint_vel = joint_vel.clamp(-10.0, 10.0)
         height = q[:, 2:3]                                    # 1
 
-        obs = torch.cat(
-            [grav, angvel, linvel, joint_pos, joint_vel, self.prev_action, self.cmd, height],
-            dim=-1,
-        )
+        blocks = [grav, angvel, linvel, joint_pos, joint_vel, self.prev_action, self.cmd, height]
+        if self.obs_leg_angle:
+            blocks.append(self.leg_ang - self.leg_trim)
+        obs = torch.cat(blocks, dim=-1)
         if c.obs_noise > 0.0:
             obs = obs + c.obs_noise * torch.randn_like(obs)
         return obs
@@ -298,6 +324,8 @@ class WheelbipeEnv:
             for _ in range(c.frame_skip):
                 self.mjw.step(self.m, self.d)
         self.wp.synchronize()
+        if self.obs_leg_angle:
+            self._compute_leg_ang()
 
         obs = self._obs()
         quat = self.qpos[:, 3:7]
