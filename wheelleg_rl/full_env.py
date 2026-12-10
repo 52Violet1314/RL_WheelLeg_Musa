@@ -60,6 +60,8 @@ class FullWheelbipeEnv:
         self.time = wp.to_torch(self.d.time)
         self.qacc_warmstart = wp.to_torch(self.d.qacc_warmstart)
         self.qfrc_applied = wp.to_torch(self.d.qfrc_applied)
+        self.xpos = wp.to_torch(self.d.xpos)
+        self.xmat = wp.to_torch(self.d.xmat)
 
         self.n = cfg.nworld
         self.num_obs = 28
@@ -92,6 +94,25 @@ class FullWheelbipeEnv:
         self.ctrl_wheel_idx = [0, 1]
         self.ctrl_gimbal_yaw = 6
         self.ctrl_gimbal_pitch = 7
+        self.base_id = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, 'base_link')
+        self.lwheel_body = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, 'left_wheel_link')
+        self.rwheel_body = mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, 'right_wheel_link')
+        self.leg_ang = torch.zeros(self.n, 2, device=self.device)
+        # nominal leg angle at qpos0 (about -0.053 rad); goal is this trim, not raw 0
+        d0 = mujoco.MjData(self.mjm)
+        mujoco.mj_forward(self.mjm, d0)
+        q0 = d0.qpos[3:7]
+        yaw0 = math.atan2(2.0 * (q0[0] * q0[3] + q0[1] * q0[2]),
+                          1.0 - 2.0 * (q0[2] ** 2 + q0[3] ** 2))
+        c0, s0 = math.cos(yaw0), math.sin(yaw0)
+        trims = []
+        for wheel_name in ("left_wheel_link", "right_wheel_link"):
+            wb = d0.xpos[mujoco.mj_name2id(self.mjm, mujoco.mjtObj.mjOBJ_BODY, wheel_name)] - d0.xpos[self.base_id]
+            vx = c0 * wb[0] + s0 * wb[1]
+            vz = -s0 * wb[0] + c0 * wb[1]
+            vz = wb[2]
+            trims.append(math.atan2(-vx, -vz))
+        self.leg_trim = torch.tensor(trims, dtype=torch.float32, device=self.device)
 
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
         self.episode_steps = torch.zeros(self.n, dtype=torch.long, device=self.device)
@@ -209,13 +230,32 @@ class FullWheelbipeEnv:
         wz = self.qvel[:, 5]
         h = self.qpos[:, 2]
 
-        rew = torch.full_like(h, 0.5)
-        rew = rew + 2.0 * torch.exp(-((vx - self.cmd[:, 0]) ** 2) / 0.25)
-        rew = rew + 0.5 * torch.exp(-((wz - self.cmd[:, 1]) ** 2) / 0.25)
-        rew = rew + 0.5 * torch.exp(-((h - self.cmd[:, 2]) ** 2) / 0.0025)
-        rew = rew + 0.5 * torch.clamp(1.0 - (grav[:, 0] ** 2 + grav[:, 1] ** 2) / 0.2, 0.0, 1.0)
-        rew = rew - 0.01 * ((action - prev_action) ** 2).mean(dim=-1)
-        rew = rew - 0.0005 * (self.qvel[:, self.leg_dadr] ** 2).mean(dim=-1)
+        # absolute leg swing angle in the heading frame (base -> wheel)
+        yaw = torch.atan2(
+            2.0 * (quat[:, 0] * quat[:, 3] + quat[:, 1] * quat[:, 2]),
+            1.0 - 2.0 * (quat[:, 2] ** 2 + quat[:, 3] ** 2),
+        )
+        cy, sy = torch.cos(yaw), torch.sin(yaw)
+        base_p = self.xpos[:, self.base_id]
+        out = []
+        for body_id in (self.lwheel_body, self.rwheel_body):
+            v = self.xpos[:, body_id] - base_p
+            vh = torch.stack([cy * v[:, 0] + sy * v[:, 1], -sy * v[:, 0] + cy * v[:, 1], v[:, 2]], dim=-1)
+            out.append(torch.atan2(-vh[:, 0], -vh[:, 2]))
+        self.leg_ang = torch.stack(out, dim=-1)
+
+        att = torch.exp(-(roll ** 2 + pitch ** 2) / c.att_sigma)
+        err = self.leg_ang - self.leg_trim
+        leg = torch.exp(-(err[:, 0] ** 2 + err[:, 1] ** 2) / c.leg_sigma)
+
+        rew = torch.full_like(h, c.w_alive)
+        rew = rew + c.w_att * att + c.w_leg * leg
+        rew = rew + c.w_vx * torch.exp(-((vx - self.cmd[:, 0]) ** 2) / 0.25)
+        rew = rew + c.w_yaw * torch.exp(-((wz - self.cmd[:, 1]) ** 2) / 0.25)
+        rew = rew + c.w_height * torch.exp(-((h - self.cmd[:, 2]) ** 2) / 0.0025)
+        rew = rew + c.w_upright * torch.clamp(1.0 - (grav[:, 0] ** 2 + grav[:, 1] ** 2) / 0.2, 0.0, 1.0)
+        rew = rew - c.w_action_rate * ((action - prev_action) ** 2).mean(dim=-1)
+        rew = rew - c.w_joint_vel * (self.qvel[:, self.leg_dadr] ** 2).mean(dim=-1)
 
         terminated = (h < 0.12) | (roll.abs() > 0.6) | (pitch.abs() > 0.7) | torch.isnan(h)
         self.episode_steps += 1

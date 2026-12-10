@@ -189,13 +189,18 @@ def main():
         cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (0.2, 0.6)
-        cfg.env.cmd_yaw = (-0.2, 0.2)
-        cfg.env.cmd_height = (0.18, 0.22)
-        cfg.env.w_vx = 5.0
-        cfg.env.vx_sigma = 0.10
-        cfg.env.w_alive = 0.3
-        cfg.env.w_upright = 0.3
+        cfg.env.cmd_vx = (0.0, 0.3)
+        cfg.env.cmd_yaw = (-0.1, 0.1)
+        cfg.env.cmd_height = (0.18, 0.21)
+        cfg.env.w_vx = 0.5
+        cfg.env.vx_sigma = 0.15
+        cfg.env.w_alive = 0.2
+        cfg.env.w_upright = 0.2
+        cfg.env.w_att = 3.0
+        cfg.env.w_leg = 10.0
+        cfg.env.leg_sigma = 0.1
+        cfg.env.w_height = 0.3
+        cfg.env.w_yaw = 0.5
         cfg.env.wheel_ff = 50.0
     train(cfg)
 

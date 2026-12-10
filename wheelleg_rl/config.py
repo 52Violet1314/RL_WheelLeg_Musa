@@ -46,6 +46,10 @@ class EnvCfg:
     w_yaw: float = 0.5
     w_height: float = 0.3
     w_upright: float = 0.5
+    w_att: float = 3.0
+    w_leg: float = 3.0
+    att_sigma: float = 0.01
+    leg_sigma: float = 0.01
     w_action_rate: float = 0.01
     w_joint_vel: float = 0.0005
     termination_penalty: float = 0.0

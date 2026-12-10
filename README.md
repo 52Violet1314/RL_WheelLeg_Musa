@@ -78,6 +78,17 @@ python -m wheelleg_rl.train --full --num-envs 256 --iterations 150 --exp full_v3
 更早的 full_v3（无前馈、观测顺序未修）也能跑 20 秒，实际 0.36–0.47 m/s，但
 指令跟踪不稳定，只作历史对照。
 
+### v10：腿摆/姿态优先
+
+- 腿摆角加入奖励（`leg_sigma=0.1`, `w_leg=10`），速度权重降到 0.5
+- model_250：腿摆误差 **0.104 rad（约 6°）**，roll 0.006，pitch 0.063
+- 代价：实际速度约 0–0.03 m/s，基本站住
+- 回放：[release/full_v10_5bar.mp4](release/full_v10_5bar.mp4)
+- 权重：`release/full_v10_model_250.pt`
+
+> v7 是“能走”的版本；v10 是“腿摆/姿态优先”的版本。两者是 Pareto 取舍，
+> 下一步用腿摆角观测 + 平衡权重把两者合起来。
+
 ## Windows 全保真包
 
 `release/wheelleg_windows_full.zip`（5.8 MB）包含：
