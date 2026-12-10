@@ -29,6 +29,17 @@ def _apply_curriculum(env, it: int) -> None:
         env.cfg.cmd_height = (0.18, 0.21)
 
 
+def _apply_full_curriculum(env, it: int, total: int) -> None:
+    """Stage the command range: low speeds first, widen once tracking works."""
+    frac = it / max(total, 1)
+    if frac < 1.0 / 3.0:
+        env.cfg.cmd_vx = (0.0, 0.15)
+    elif frac < 2.0 / 3.0:
+        env.cfg.cmd_vx = (0.0, 0.25)
+    else:
+        env.cfg.cmd_vx = (0.0, 0.4)
+
+
 def train(cfg: TrainCfg):
     torch.manual_seed(cfg.seed)
     torch.musa.manual_seed(cfg.seed)
@@ -77,6 +88,8 @@ def train(cfg: TrainCfg):
     for it in range(1, cfg.max_iterations + 1):
         if cfg.curriculum:
             _apply_curriculum(env, it)
+        if cfg.cmd_curriculum:
+            _apply_full_curriculum(env, it, cfg.max_iterations)
         buf.step = 0
         for _ in range(n_steps):
             with torch.no_grad():
@@ -174,6 +187,7 @@ def main():
     ap.add_argument("--full", action="store_true", help="use the 37-body full model")
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--entropy", type=float, default=None)
+    ap.add_argument("--cmd-curriculum", action="store_true", help="stage full-model command range: 0.15 -> 0.25 -> 0.4")
     args = ap.parse_args()
 
     cfg = TrainCfg(experiment=args.exp, max_iterations=args.iterations, save_interval=args.save_interval)
@@ -183,6 +197,7 @@ def main():
     cfg.reset_std = args.reset_std
     cfg.tensorboard = args.tb
     cfg.full = args.full
+    cfg.cmd_curriculum = args.cmd_curriculum
     if args.lr is not None:
         cfg.ppo.learning_rate = args.lr
     if args.entropy is not None:
@@ -203,10 +218,11 @@ def main():
         cfg.env.w_yaw = 0.5
         cfg.env.wheel_ff = 50.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs.npz")
-        cfg.env.w_ref_vx = 5.0
+        cfg.env.w_ref_vx = 8.0
         cfg.env.w_ref_h = 1.0
         cfg.env.w_ref_leg = 3.0
-        cfg.env.ref_vx_sigma = 0.1
+        cfg.env.ref_vx_sigma = 0.2
+        cfg.env.w_att = 4.0
     train(cfg)
 
 

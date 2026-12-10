@@ -105,5 +105,6 @@ class TrainCfg:
     reset_std: bool = False
     tensorboard: bool = False
     full: bool = False
+    cmd_curriculum: bool = False
     env: EnvCfg = field(default_factory=EnvCfg)
     ppo: PpoCfg = field(default_factory=PpoCfg)
