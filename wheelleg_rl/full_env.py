@@ -209,7 +209,7 @@ class FullWheelbipeEnv:
         v = self.qvel
         leg_target = 0.5 * a[:, :4]
         tau_leg = 60.0 * (leg_target - q[:, self.leg_qadr]) - 2.0 * v[:, self.leg_dadr]
-        tau_leg = tau_leg.clamp(-15.0, 15.0)
+        tau_leg = tau_leg.clamp(-20.0, 20.0)
         wheel_target = (10.0 * a[:, 4:6] + self.cfg.wheel_ff * self.cmd[:, 0:1]).clamp(-100.0, 100.0)
         tau_wheel = 0.2 * (wheel_target - v[:, self.wheel_dadr])
         tau_wheel = tau_wheel.clamp(-5.6, 5.6)

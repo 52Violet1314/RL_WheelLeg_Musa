@@ -233,10 +233,10 @@
   <actuator>
     <motor name="L_wheel" joint="left_wheel_joint" gear="1" ctrlrange="-5.6 5.6"/>
     <motor name="R_wheel" joint="right_wheel_joint" gear="1" ctrlrange="-5.6 5.6"/>
-    <motor name="L_rear1" joint="left_rear1_joint" gear="1" ctrlrange="-15.0 15.0"/>
-    <motor name="R_rear1" joint="right_rear1_joint" gear="1" ctrlrange="-15.0 15.0"/>
-    <motor name="L_front1" joint="left_front1_joint" gear="1" ctrlrange="-15.0 15.0"/>
-    <motor name="R_front1" joint="right_front1_joint" gear="1" ctrlrange="-15.0 15.0"/>
+    <motor name="L_rear1" joint="left_rear1_joint" gear="1" ctrlrange="-20.0 20.0"/>
+    <motor name="R_rear1" joint="right_rear1_joint" gear="1" ctrlrange="-20.0 20.0"/>
+    <motor name="L_front1" joint="left_front1_joint" gear="1" ctrlrange="-20.0 20.0"/>
+    <motor name="R_front1" joint="right_front1_joint" gear="1" ctrlrange="-20.0 20.0"/>
     <motor name="gimbal_yaw" joint="gimbal_yaw_joint" gear="1" ctrlrange="-2.0 2.0"/>
     <motor name="gimbal_pitch" joint="gimbal_pitch_joint" gear="1" ctrlrange="-10.0 10.0"/>
   </actuator>

@@ -279,3 +279,17 @@ python scripts/render_play.py --ckpt runs/base_v2/last.pt \
 - 文档：[docs/stage_a_bc.md](docs/stage_a_bc.md)
 - 数据/权重：`release/bc_lqr/`
 - 结论：同仿真器 BC 可复现老师大部分行为；跨仿真器（MuJoCo CPU 老师 → MJWarp 学生）动作克隆不成立，老师在线控制 MJWarp 同款模型也会在 0.145 s 摔。
+
+### v12：20 N·m 持续限幅
+
+- 腿部额定力矩 15 → **20 N·m**（峰值 40 不启用）
+- 从 v11c model_500 续训 400 iter，512 环境
+- model_400：腿摆 0.039、roll 0.002、pitch 0.066、vx≈-0.02
+- 腿部饱和 58%，轮子饱和 19%
+- 相比 15 N·m：后溜从 -0.1 收到 ≈0，pitch 从 0.092 降到 0.066
+- 但速度仍是 0：策略收敛到“腿直、机身平、站着不动”
+- 回放：[release/full_v12_5bar.mp4](release/full_v12_5bar.mp4)
+- 权重：`release/full_v12_model_400.pt`
+
+> 20 N·m 解决了 15 N·m 的“后溜/低头”，但没有解决“愿不愿意走”。
+> 继续加力矩收益很小，下一步应该用 reference trajectory 或分层速度控制。

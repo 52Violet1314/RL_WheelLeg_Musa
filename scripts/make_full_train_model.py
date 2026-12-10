@@ -92,7 +92,7 @@ def main() -> None:
         '<freejoint name="root"/>\n' + BASE_COLLISION + BASE_ROLLERS,
     )
 
-    txt = txt.replace('ctrlrange="-40.0 40.0"', 'ctrlrange="-15.0 15.0"')
+    txt = txt.replace('ctrlrange="-40.0 40.0"', 'ctrlrange="-20.0 20.0"')
     txt = txt.replace('ctrlrange="-6.0 6.0"', 'ctrlrange="-5.6 5.6"')
     txt = txt.replace('timestep="0.002"', f'timestep="{args.timestep}"')
     txt = txt.replace('iterations="60"', f'iterations="{args.iterations}"')

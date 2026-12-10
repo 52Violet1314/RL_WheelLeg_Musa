@@ -117,7 +117,7 @@ def main():
             prev[:] = a
 
             leg_target = 0.5 * a[:4]
-            tau_leg = np.clip(60.0 * (leg_target - sd.qpos[leg_q]) - 2.0 * sd.qvel[leg_d], -15.0, 15.0)
+            tau_leg = np.clip(60.0 * (leg_target - sd.qpos[leg_q]) - 2.0 * sd.qvel[leg_d], -20.0, 20.0)
             for i, name in enumerate(leg_a):
                 sd.ctrl[aid(name)] = tau_leg[i]
             wt = np.clip(10.0 * a[4:6] + 50.0 * args.vx, -100.0, 100.0)
