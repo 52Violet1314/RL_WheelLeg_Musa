@@ -33,17 +33,17 @@ def _apply_full_curriculum(env, it: int, total: int) -> None:
     """Stage the command range: low speeds first, widen once tracking works."""
     frac = it / max(total, 1)
     if frac < 1.0 / 3.0:
-        env.cfg.cmd_vx = (0.0, 0.15)
+        env.cfg.cmd_vx = (0.1, 0.2)
         env.cfg.cmd_yaw = (-0.3, 0.3)
-        env.cfg.cmd_height = (0.19, 0.23)
+        env.cfg.cmd_height = (0.21, 0.25)
     elif frac < 2.0 / 3.0:
-        env.cfg.cmd_vx = (0.0, 0.25)
-        env.cfg.cmd_yaw = (-0.4, 0.4)
-        env.cfg.cmd_height = (0.19, 0.245)
+        env.cfg.cmd_vx = (0.1, 0.3)
+        env.cfg.cmd_yaw = (-0.3, 0.3)
+        env.cfg.cmd_height = (0.21, 0.25)
     else:
-        env.cfg.cmd_vx = (0.0, 0.35)
-        env.cfg.cmd_yaw = (-0.45, 0.45)
-        env.cfg.cmd_height = (0.19, 0.26)
+        env.cfg.cmd_vx = (0.1, 0.4)
+        env.cfg.cmd_yaw = (-0.3, 0.3)
+        env.cfg.cmd_height = (0.21, 0.25)
 
 
 def train(cfg: TrainCfg):
@@ -224,11 +224,12 @@ def main():
         cfg.env.w_yaw = 6.0
         cfg.env.w_yaw_quad = 5.0
         cfg.env.w_speed_floor = 0.0
+        cfg.env.w_diff_reg = 10.0
         cfg.env.wheel_ff = 0.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
-        cfg.env.w_ref_vx = 8.0
+        cfg.env.w_ref_vx = 12.0
         cfg.env.w_ref_h = 4.0
-        cfg.env.w_ref_leg = 6.0
+        cfg.env.w_ref_leg = 8.0
         cfg.env.ref_vx_sigma = 0.15
         cfg.env.ref_h_sigma = 0.01
         cfg.env.w_h_quad = 100.0
@@ -241,8 +242,8 @@ def main():
         cfg.env.tau_leg_max = 20.0
         cfg.env.w_action_rate = 0.05
         cfg.env.w_joint_vel = 0.01
-        cfg.env.w_leg_quad = 1.0
-        cfg.env.w_leg_rate = 0.3
+        cfg.env.w_leg_quad = 3.0
+        cfg.env.w_leg_rate = 1.0
         cfg.env.w_start_att = 0.0
     train(cfg)
 

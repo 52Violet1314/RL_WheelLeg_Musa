@@ -1,68 +1,135 @@
 #!/usr/bin/env python3
-"""Evaluate a checkpoint on a grid of velocity / yaw / height commands."""
+"""Grid-evaluate a full-model policy over vx / yaw / height commands.
+
+    python scripts/eval_policy.py --ckpt runs/full_v31/model_100.pt \
+        --vx 0.2 0.4 --yaw 0.0 -0.3 0.3 --height 0.23 0.21 0.25 \
+        --steps 500 --wheel-ff 0 --height-ff --height-lock --height-kp 10 --gas-torque 15
+
+Prints per-command vx / wz / base height / leg-swing / pitch / fall count.
+"""
+
+from __future__ import annotations
 
 import argparse
+import itertools
 import sys
 from pathlib import Path
 
+import numpy as np
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))
 
 from wheelleg_rl.config import EnvCfg, PpoCfg
-from wheelleg_rl.env import WheelbipeEnv, _body_linvel
+from wheelleg_rl.env import _body_linvel, _roll_pitch
+from wheelleg_rl.full_env import FullWheelbipeEnv
 from wheelleg_rl.ppo import ActorCritic
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", required=True)
+    ap.add_argument("--vx", type=float, nargs="+", default=[0.2, 0.4])
+    ap.add_argument("--yaw", type=float, nargs="+", default=[0.0, -0.3, 0.3])
+    ap.add_argument("--height", type=float, nargs="+", default=[0.23, 0.21, 0.25])
     ap.add_argument("--steps", type=int, default=500)
+    ap.add_argument("--warmup", type=int, default=0)
+    ap.add_argument("--wheel-ff", type=float, default=0.0)
+    ap.add_argument("--tau-leg-max", type=float, default=20.0)
+    ap.add_argument("--gas-torque", type=float, default=15.0)
+    ap.add_argument("--height-kp", type=float, default=10.0)
+    ap.add_argument("--height-ff", action="store_true")
+    ap.add_argument("--height-lock", action="store_true")
+    ap.add_argument("--ref", default=str(REPO / "runs/lqr_ref/refs_h23.npz"))
     ap.add_argument("--device", default="musa:0")
-    ap.add_argument("--vx", type=float, nargs="+", default=[0.0, 0.5, 1.0])
-    ap.add_argument("--yaw", type=float, nargs="+", default=[0.0, 0.3])
-    ap.add_argument("--height", type=float, nargs="+", default=[0.20])
+    ap.add_argument("--summary-only", action="store_true")
     args = ap.parse_args()
 
-    grid = [(vx, yaw, h) for vx in args.vx for yaw in args.yaw for h in args.height]
-    cfg = EnvCfg(nworld=len(grid), device=args.device)
-    env = WheelbipeEnv(cfg)
-
-    ckpt = torch.load(args.ckpt, map_location=env.device)
-    policy = ActorCritic(ckpt["obs_dim"], ckpt["act_dim"], PpoCfg()).to(env.device)
-    policy.load_state_dict(ckpt["policy"])
+    combos = list(itertools.product(args.vx, args.yaw, args.height))
+    cfg = EnvCfg(nworld=len(combos), xml=str(REPO / "assets/wheelbipe/wheelbipe_full_train.xml"), device=args.device)
+    cfg.ref_path = args.ref
+    cfg.height_ff = args.height_ff
+    cfg.height_lock = args.height_lock
+    cfg.height_kp = args.height_kp
+    cfg.gas_torque = args.gas_torque
+    cfg.wheel_ff = args.wheel_ff
+    cfg.tau_leg_max = args.tau_leg_max
+    env = FullWheelbipeEnv(cfg)
+    ck = torch.load(args.ckpt, map_location=env.device)
+    policy = ActorCritic(ck["obs_dim"], ck["act_dim"], PpoCfg()).to(env.device)
+    policy.load_state_dict(ck["policy"])
     policy.eval()
 
-    cmd = torch.tensor(grid, dtype=torch.float32, device=env.device)
+    cmd = torch.tensor(combos, dtype=torch.float32, device=env.device)
     obs = env.reset_all()
     env.cmd[:] = cmd
-    alive = torch.zeros(len(grid), device=env.device)
-    ret = torch.zeros(len(grid), device=env.device)
-    vx_err = torch.zeros(len(grid), device=env.device)
-    yaw_err = torch.zeros(len(grid), device=env.device)
+    env._pick_ref()
+    obs = env._obs()
 
-    for _ in range(args.steps):
-        with torch.no_grad():
-            action = policy.act(obs)[0]
-        obs, rew, term, timeout = env.step(action)
-        alive += (~term).float()
-        ret += rew
-        vx_body = _body_linvel(env.qpos[:, 3:7], env.qvel[:, 0:3])[:, 0]
-        vx_err += (vx_body - env.cmd[:, 0]).abs()
-        yaw_err += (env.qvel[:, 5] - env.cmd[:, 1]).abs()
-        done = term | timeout
-        if bool(done.any()):
-            obs = env.reset_done(done)
-            env.cmd[:] = cmd
+    n = len(combos)
+    vv = [[] for _ in range(n)]
+    wz = [[] for _ in range(n)]
+    hh = [[] for _ in range(n)]
+    le = [[] for _ in range(n)]
+    pp = [[] for _ in range(n)]
+    terms = [0] * n
 
-    n = float(args.steps)
-    print(f"{'vx':>6} {'yaw':>6} {'h':>6}  {'alive':>8} {'return':>9} {'|vx err|':>9} {'|yaw err|':>10}")
-    for i, (vx, yaw, h) in enumerate(grid):
+    def rollout(steps: int):
+        nonlocal obs
+        for _ in range(steps):
+            with torch.no_grad():
+                a = policy(obs)[0]
+            obs, rew, term, timeout = env.step(a)
+            v = _body_linvel(env.qpos[:, 3:7], env.qvel[:, 0:3])[:, 0].cpu().numpy()
+            roll, pitch = _roll_pitch(env.qpos[:, 3:7])
+            e = (env.leg_ang - env.leg_trim).abs().mean(dim=1).cpu().numpy()
+            w = env.qvel[:, 5].cpu().numpy()
+            z = env.qpos[:, 2].cpu().numpy()
+            for i in range(n):
+                vv[i].append(float(v[i]))
+                wz[i].append(float(w[i]))
+                hh[i].append(float(z[i]))
+                le[i].append(float(e[i]))
+                pp[i].append(float(abs(pitch[i].item())))
+                terms[i] += int(term[i].item())
+            done = term | timeout
+            if bool(done.any()):
+                obs = env.reset_done(done)
+                env.cmd[:] = cmd
+                env._pick_ref()
+                obs = env._obs()
+
+    rollout(args.warmup)
+    for i in range(n):
+        vv[i].clear(); wz[i].clear(); hh[i].clear(); le[i].clear(); pp[i].clear()
+    terms = [0] * n
+    rollout(args.steps)
+
+    print(f"ckpt={args.ckpt} steps={args.steps} warmup={args.warmup}")
+    tail = min(100, args.steps)
+    for i, (v, y, h) in enumerate(combos):
+        va = np.array(vv[i])
+        la = np.array(le[i])
+        if args.summary_only:
+            continue
         print(
-            f"{vx:6.2f} {yaw:6.2f} {h:6.2f}  "
-            f"{alive[i].item() / n:8.1%} {ret[i].item() / n:9.2f} "
-            f"{vx_err[i].item() / n:9.2f} {yaw_err[i].item() / n:10.2f}"
+            f"vx={v:.2f} yaw={y:+.2f} h={h:.2f} -> vx={va.mean():+.2f}+-{va.std():.2f} "
+            f"last2s={va[-tail:].mean():+.2f} wz={np.mean(wz[i]):+.2f} "
+            f"z={np.mean(hh[i]):.3f} leg_mean={la.mean():.3f} p95={np.percentile(la, 95):.3f} "
+            f"max={la.max():.2f} pitch={np.mean(pp[i]):.3f} terms={terms[i]}"
         )
+    vmean = np.array([np.mean(vv[i]) for i in range(n)])
+    vcmd = np.array([c[0] for c in combos])
+    legp95 = np.array([np.percentile(le[i], 95) for i in range(n)])
+    legmax = np.array([np.max(le[i]) for i in range(n)])
+    wmean = np.array([np.mean(wz[i]) for i in range(n)])
+    ycmd = np.array([c[1] for c in combos])
+    print(
+        f"SUMMARY speed_mae={np.mean(np.abs(vmean - vcmd)):.3f} "
+        f"leg_p95_max={legp95.max():.3f} leg_max={legmax.max():.2f} "
+        f"yaw_mae={np.mean(np.abs(wmean - ycmd)):.3f} falls={sum(terms)}"
+    )
 
 
 if __name__ == "__main__":
