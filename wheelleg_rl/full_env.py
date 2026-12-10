@@ -379,6 +379,9 @@ class FullWheelbipeEnv:
             )
         if c.w_h_quad > 0.0:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
+        if c.w_start_att > 0.0:
+            first = (self.episode_steps < 20).float()
+            rew = rew - c.w_start_att * first * (roll ** 2 + pitch ** 2)
         if c.w_leg_quad > 0.0:
             rew = rew - c.w_leg_quad * (err ** 2).sum(dim=-1)
         if c.w_leg_rate > 0.0:

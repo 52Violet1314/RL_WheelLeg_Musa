@@ -63,6 +63,7 @@ def main():
     ap.add_argument("--vx", type=float, nargs="+", default=[0.0, 0.1, 0.2, 0.4])
     ap.add_argument("--height", type=float, default=0.23)
     ap.add_argument("--steps", type=int, default=1000)
+    ap.add_argument("--warmup", type=int, default=0)
     ap.add_argument("--xml", default=str(REPO / "assets/wheelbipe/wheelbipe_full_train.xml"))
     ap.add_argument("--ref", default=str(REPO / "runs/lqr_ref/refs_h23.npz"))
     ap.add_argument("--device", default="musa:0")
@@ -71,6 +72,7 @@ def main():
     ap.add_argument("--height-kp", type=float, default=0.0)
     ap.add_argument("--gas-torque", type=float, default=0.0)
     ap.add_argument("--tau-leg-max", type=float, default=20.0)
+    ap.add_argument("--wheel-ff", type=float, default=50.0)
     args = ap.parse_args()
 
     cfg = EnvCfg(nworld=len(args.vx), xml=args.xml, device=args.device)
@@ -80,6 +82,7 @@ def main():
     cfg.height_kp = args.height_kp
     cfg.gas_torque = args.gas_torque
     cfg.tau_leg_max = args.tau_leg_max
+    cfg.wheel_ff = args.wheel_ff
     env = FullWheelbipeEnv(cfg)
     ck = torch.load(args.ckpt, map_location=env.device)
     policy = ActorCritic(ck["obs_dim"], ck["act_dim"], PpoCfg()).to(env.device)
@@ -93,6 +96,16 @@ def main():
     obs = env._obs()
 
     n = len(args.vx)
+    for _ in range(args.warmup):
+        with torch.no_grad():
+            action = policy(obs)[0]
+        obs, rew, term, timeout = env.step(action)
+        done = term | timeout
+        if bool(done.any()):
+            obs = env.reset_done(done)
+            env.cmd[:] = cmd
+            env._pick_ref()
+            obs = env._obs()
     vv = []
     le = []
     pp = []
@@ -124,9 +137,12 @@ def main():
     rr = np.array(rr)
     hh = np.array(hh)
     print(f"ckpt={args.ckpt} steps={args.steps} height_cmd={args.height}")
+    tail = min(100, len(vv))
     for i, v in enumerate(args.vx):
         print(
-            f"cmd={v:.2f} -> vx={vv[:, i].mean():+.3f} leg={le[:, i].mean():.3f} "
+            f"cmd={v:.2f} -> vx={vv[:, i].mean():+.3f}+-{vv[:, i].std():.2f} "
+            f"last2s={vv[-tail:, i].mean():+.3f} "
+            f"leg mean={le[:, i].mean():.3f} p95={np.percentile(le[:, i], 95):.3f} max={le[:, i].max():.3f} "
             f"pitch={pp[:, i].mean():.3f} roll={rr[:, i].mean():.3f} "
             f"base_z={hh[:, i].mean():.4f} min={hh[:, i].min():.4f} terms={terms[i]}"
         )
