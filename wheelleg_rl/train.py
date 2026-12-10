@@ -216,12 +216,12 @@ def main():
         cfg.env.leg_sigma = 0.1
         cfg.env.w_height = 0.2
         cfg.env.w_yaw = 0.5
-        cfg.env.wheel_ff = 50.0
+        cfg.env.wheel_ff = 15.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
-        cfg.env.w_ref_vx = 4.0
+        cfg.env.w_ref_vx = 8.0
         cfg.env.w_ref_h = 4.0
-        cfg.env.w_ref_leg = 5.0
-        cfg.env.ref_vx_sigma = 0.2
+        cfg.env.w_ref_leg = 6.0
+        cfg.env.ref_vx_sigma = 0.15
         cfg.env.ref_h_sigma = 0.01
         cfg.env.w_h_quad = 100.0
         cfg.env.w_height = 0.3
@@ -232,7 +232,9 @@ def main():
         cfg.env.gas_torque = 15.0
         cfg.env.tau_leg_max = 20.0
         cfg.env.w_action_rate = 0.05
-        cfg.env.w_joint_vel = 0.005
+        cfg.env.w_joint_vel = 0.01
+        cfg.env.w_leg_quad = 2.0
+        cfg.env.w_leg_rate = 0.5
     train(cfg)
 
 

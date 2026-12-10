@@ -119,6 +119,7 @@ class FullWheelbipeEnv:
             trims.append(math.atan2(-vx, -vz))
         self.leg_trim = torch.tensor(trims, dtype=torch.float32, device=self.device)
 
+        self.prev_leg_ang = self.leg_trim.repeat(self.n, 1).clone()
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
         # height -> (front1, rear1) joint-target feed-forward, from five-bar IK
         self._hff_h = torch.tensor(
@@ -129,6 +130,34 @@ class FullWheelbipeEnv:
             [-0.1495, -0.0838, -0.0256, 0.0270, 0.0754, 0.1206, 0.1632, 0.2037, 0.2426, 0.2802, 0.3168, 0.3526, 0.3877, 0.4223, 0.4567],
             device=self.device,
         )
+        # full IK pose (8 joints) for resetting directly at the commanded stance
+        self._pose_h = torch.tensor(
+            [0.18, 0.19, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26], device=self.device
+        )
+        self._pose_ang = torch.tensor(
+            [
+                [-0.0256, 0.0229, 0.0056, 0.0226, 0.0256, -0.0231, 0.0070, -0.0004],
+                [0.0270, -0.0248, -0.0036, -0.0250, -0.0263, 0.0246, -0.0074, 0.0004],
+                [0.0754, -0.0724, -0.0047, -0.0726, -0.0741, 0.0723, -0.0214, 0.0014],
+                [0.1206, -0.1201, 0.0008, -0.1203, -0.1187, 0.1199, -0.0349, 0.0024],
+                [0.1632, -0.1678, 0.0116, -0.1681, -0.1609, 0.1677, -0.0480, 0.0036],
+                [0.2037, -0.2158, 0.0269, -0.2161, -0.2012, 0.2158, -0.0606, 0.0050],
+                [0.2426, -0.2641, 0.0459, -0.2643, -0.2398, 0.2641, -0.0726, 0.0065],
+                [0.2802, -0.3128, 0.0682, -0.3130, -0.2772, 0.3127, -0.0841, 0.0081],
+                [0.3168, -0.3618, 0.0933, -0.3620, -0.3136, 0.3618, -0.0950, 0.0098],
+            ],
+            device=self.device,
+        )
+        self._pose_left = [
+            self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, n)]
+            for n in ("left_front1_joint", "left_front2_joint", "left_front3_joint", "left_front4_joint",
+                      "left_rear1_joint", "left_rear2_joint", "left_spring1_joint", "left_spring2_joint")
+        ]
+        self._pose_right = [
+            self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, n)]
+            for n in ("right_front1_joint", "right_front2_joint", "right_front3_joint", "right_front4_joint",
+                      "right_rear1_joint", "right_rear2_joint", "right_spring1_joint", "right_spring2_joint")
+        ]
         self._hff_rear = torch.tensor(
             [0.1473, 0.0829, 0.0256, -0.0263, -0.0741, -0.1187, -0.1609, -0.2012, -0.2398, -0.2772, -0.3136, -0.3492, -0.3842, -0.4187, -0.4529],
             device=self.device,
@@ -177,15 +206,28 @@ class FullWheelbipeEnv:
     def _sample_initial(self, n: int):
         c = self.cfg
         r = lambda lo, hi: torch.empty(n, device=self.device).uniform_(lo, hi)  # noqa: E731
+        cmd = torch.stack([r(*c.cmd_vx), r(*c.cmd_yaw), r(*c.cmd_height)], dim=-1)
         qpos = self.qpos0.unsqueeze(0).repeat(n, 1)
-        qpos[:, 2] = 0.185 + r(-0.01, 0.02)
+        # start directly in the IK stance for the commanded height: no squat
+        # transient when the gas spring / height lock engage
+        h = cmd[:, 2].clamp(float(self._pose_h[0]), float(self._pose_h[-1]))
+        idx = torch.searchsorted(self._pose_h, h).clamp(1, self._pose_h.numel() - 1)
+        h0 = self._pose_h[idx - 1]
+        h1 = self._pose_h[idx]
+        w = ((h - h0) / (h1 - h0)).unsqueeze(-1)
+        ang = self._pose_ang[idx - 1] * (1 - w) + self._pose_ang[idx] * w
+        qpos[:, self._pose_left] = ang
+        qpos[:, self._pose_right] = ang
+        qpos[:, 2] = h + r(-0.002, 0.004)
         yaw = r(-math.pi, math.pi)
-        qpos[:, 3:7] = _quat_from_euler(0.02 * torch.randn(n, device=self.device), 0.02 * torch.randn(n, device=self.device), yaw)
-        qpos[:, self.leg_qadr] = 0.02 * torch.randn(n, 4, device=self.device)
-        qvel = 0.02 * torch.randn(n, self.mjm.nv, device=self.device)
+        qpos[:, 3:7] = _quat_from_euler(
+            0.01 * torch.randn(n, device=self.device),
+            0.01 * torch.randn(n, device=self.device),
+            yaw,
+        )
+        qvel = 0.01 * torch.randn(n, self.mjm.nv, device=self.device)
         qvel[:, 0:3] *= 0.2
         qvel[:, 3:6] *= 0.2
-        cmd = torch.stack([r(*c.cmd_vx), r(*c.cmd_yaw), r(*c.cmd_height)], dim=-1)
         return qpos, qvel, cmd
 
     def _write_initial(self, idx: torch.Tensor):
@@ -201,6 +243,7 @@ class FullWheelbipeEnv:
             self._pick_ref(idx)
         self.prev_action[idx] = 0.0
         self.leg_ang[idx] = self.leg_trim
+        self.prev_leg_ang[idx] = self.leg_trim
         self.episode_steps[idx] = 0
 
     def reset_all(self) -> torch.Tensor:
@@ -336,6 +379,11 @@ class FullWheelbipeEnv:
             )
         if c.w_h_quad > 0.0:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
+        if c.w_leg_quad > 0.0:
+            rew = rew - c.w_leg_quad * (err ** 2).sum(dim=-1)
+        if c.w_leg_rate > 0.0:
+            rew = rew - c.w_leg_rate * ((self.leg_ang - self.prev_leg_ang) ** 2).sum(dim=-1)
+        self.prev_leg_ang.copy_(self.leg_ang)
         rew = rew - c.w_action_rate * ((action - prev_action) ** 2).mean(dim=-1)
         rew = rew - c.w_joint_vel * (self.qvel[:, self.leg_dadr] ** 2).mean(dim=-1)
 

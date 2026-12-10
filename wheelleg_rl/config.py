@@ -72,6 +72,8 @@ class EnvCfg:
     leg_kp: float = 60.0
     leg_kd: float = 2.0
     gas_torque: float = 0.0
+    w_leg_quad: float = 0.0
+    w_leg_rate: float = 0.0
 
     # convenience
     @property
