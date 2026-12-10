@@ -218,11 +218,11 @@ def main():
         cfg.env.w_yaw = 0.5
         cfg.env.wheel_ff = 50.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs.npz")
-        cfg.env.w_ref_vx = 8.0
+        cfg.env.w_ref_vx = 4.0
         cfg.env.w_ref_h = 1.0
-        cfg.env.w_ref_leg = 3.0
+        cfg.env.w_ref_leg = 5.0
         cfg.env.ref_vx_sigma = 0.2
-        cfg.env.w_att = 4.0
+        cfg.env.w_att = 4.5
     train(cfg)
 
 
