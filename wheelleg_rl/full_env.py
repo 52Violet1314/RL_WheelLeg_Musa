@@ -366,11 +366,13 @@ class FullWheelbipeEnv:
         rew = rew + c.w_att * att + c.w_leg * leg
         rew = rew + c.w_vx * torch.exp(-((vx - self.cmd[:, 0]) ** 2) / 0.25)
         rew = rew + c.w_yaw * torch.exp(-((wz - self.cmd[:, 1]) ** 2) / 0.25)
+        if c.w_yaw_quad > 0.0:
+            rew = rew - c.w_yaw_quad * (wz - self.cmd[:, 1]) ** 2
         rew = rew + c.w_height * torch.exp(-((h - self.cmd[:, 2]) ** 2) / 0.0025)
         rew = rew + c.w_upright * torch.clamp(1.0 - (grav[:, 0] ** 2 + grav[:, 1] ** 2) / 0.2, 0.0, 1.0)
         if hasattr(self, "ref_cmd"):
             rv = self.ref_vx[self.ref_idx]
-            rh = self.ref_h[self.ref_idx]
+            rh = self.cmd[:, 2]
             rt = self.ref_theta[self.ref_idx]
             rew = rew + c.w_ref_vx * torch.exp(-((vx - rv) ** 2) / c.ref_vx_sigma)
             rew = rew + c.w_ref_h * torch.exp(-((h - rh) ** 2) / c.ref_h_sigma)
