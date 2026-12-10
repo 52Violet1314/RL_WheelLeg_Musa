@@ -12,6 +12,10 @@
     <body name="base_link" pos="0 0 0.185">
       <freejoint name="root"/>
       <geom name="base_collision" type="box" size="0.25 0.27 0.085" pos="0.0075 0 -0.04" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.2 0.8 0.25 0.10"/>
+      <geom name="base_roller_fl" type="sphere" size="0.012" pos="0.205 0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
+      <geom name="base_roller_fr" type="sphere" size="0.012" pos="0.205 -0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
+      <geom name="base_roller_rl" type="sphere" size="0.012" pos="-0.205 0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
+      <geom name="base_roller_rr" type="sphere" size="0.012" pos="-0.205 -0.225 -0.126" contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>
       <inertial pos="0.00582119 0.00168176 -0.0410921" mass="15.963" diaginertia="0.198673 0.298428 0.374185" quat="0.999816 0.00165489 0.0169649 0.00886142"/>
       <body name="gimbal_yaw_link" pos="0 0 0.05495">
         <inertial pos="-0.032712 0.039683 0.102088" mass="1.11359" diaginertia="0.0155639 0.0145411 0.00295741" quat="0.931851 -0.158178 -0.314033 -0.0895319"/>
@@ -227,12 +231,12 @@
     <mesh name="right_spring2_link_mesh" file="right_spring2_link.stl"/>
   </asset>
   <actuator>
-    <motor name="L_wheel" joint="left_wheel_joint" gear="1" ctrlrange="-6.0 6.0"/>
-    <motor name="R_wheel" joint="right_wheel_joint" gear="1" ctrlrange="-6.0 6.0"/>
-    <motor name="L_rear1" joint="left_rear1_joint" gear="1" ctrlrange="-40.0 40.0"/>
-    <motor name="R_rear1" joint="right_rear1_joint" gear="1" ctrlrange="-40.0 40.0"/>
-    <motor name="L_front1" joint="left_front1_joint" gear="1" ctrlrange="-40.0 40.0"/>
-    <motor name="R_front1" joint="right_front1_joint" gear="1" ctrlrange="-40.0 40.0"/>
+    <motor name="L_wheel" joint="left_wheel_joint" gear="1" ctrlrange="-5.6 5.6"/>
+    <motor name="R_wheel" joint="right_wheel_joint" gear="1" ctrlrange="-5.6 5.6"/>
+    <motor name="L_rear1" joint="left_rear1_joint" gear="1" ctrlrange="-15.0 15.0"/>
+    <motor name="R_rear1" joint="right_rear1_joint" gear="1" ctrlrange="-15.0 15.0"/>
+    <motor name="L_front1" joint="left_front1_joint" gear="1" ctrlrange="-15.0 15.0"/>
+    <motor name="R_front1" joint="right_front1_joint" gear="1" ctrlrange="-15.0 15.0"/>
     <motor name="gimbal_yaw" joint="gimbal_yaw_joint" gear="1" ctrlrange="-2.0 2.0"/>
     <motor name="gimbal_pitch" joint="gimbal_pitch_joint" gear="1" ctrlrange="-10.0 10.0"/>
   </actuator>

@@ -257,3 +257,17 @@ python scripts/render_play.py --ckpt runs/base_v2/last.pt \
   仓库用 `warp/native/volume_builder_stub.cpp` 替代（只影响 `warp.Volume`，
   不影响 MJWarp 刚体仿真）；有更大内存的机器时删除该 stub、恢复
   `volume_builder.mu` 即可。
+
+### v11c：腿摆角观测 + 真实 15/5.6 N·m 限幅
+
+- 观测 28→30：末尾加左右腿摆角误差
+- 从 v10 model_250 做 30 维 warm start
+- 腿部力矩 ±15 N·m，轮子 ±5.6 N·m
+- 底盘加四个低摩擦导轮（摩擦 0.001），正常行驶仍由轮子着地
+- model_500：腿摆 0.041 rad、roll 0.002、pitch 0.092 rad
+- 但 vx 约 -0.1 m/s（后溜），腿部力矩 77% 时间顶满 15 N·m，轮子仅 10%
+- 回放：[release/full_v11c_5bar.mp4](release/full_v11c_5bar.mp4)
+- 权重：`release/full_v11c_model_500.pt`
+
+> 15 N·m 额定下，策略能保住腿摆/roll，但没有余量维持 pitch 和前进；
+> 这不是训练没收敛，是力矩上限约束。Windows 包暂时仍保留 v7 能走版本。

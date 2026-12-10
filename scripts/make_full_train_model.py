@@ -25,6 +25,20 @@ BASE_COLLISION = (
     'friction="0.001 0.0001 0.00001" condim="3" rgba="0.2 0.8 0.25 0.10"/>\n'
 )
 
+# four passive guide rollers under the chassis: they only touch the ground
+# when the robot bottoms out, and have almost zero friction (the real robot
+# slides on them instead of snagging).
+BASE_ROLLERS = (
+    '      <geom name="base_roller_fl" type="sphere" size="0.012" pos="0.205 0.225 -0.126" '
+    'contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>\n'
+    '      <geom name="base_roller_fr" type="sphere" size="0.012" pos="0.205 -0.225 -0.126" '
+    'contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>\n'
+    '      <geom name="base_roller_rl" type="sphere" size="0.012" pos="-0.205 0.225 -0.126" '
+    'contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>\n'
+    '      <geom name="base_roller_rr" type="sphere" size="0.012" pos="-0.205 -0.225 -0.126" '
+    'contype="2" conaffinity="0" friction="0.001 0.0001 0.00001" condim="3" rgba="0.12 0.12 0.12 1"/>\n'
+)
+
 
 def main() -> None:
     ap = argparse.ArgumentParser()
@@ -75,9 +89,11 @@ def main() -> None:
     # base collision box (same proxy as the simplified model)
     txt = txt.replace(
         '<freejoint name="root"/>\n',
-        '<freejoint name="root"/>\n' + BASE_COLLISION,
+        '<freejoint name="root"/>\n' + BASE_COLLISION + BASE_ROLLERS,
     )
 
+    txt = txt.replace('ctrlrange="-40.0 40.0"', 'ctrlrange="-15.0 15.0"')
+    txt = txt.replace('ctrlrange="-6.0 6.0"', 'ctrlrange="-5.6 5.6"')
     txt = txt.replace('timestep="0.002"', f'timestep="{args.timestep}"')
     txt = txt.replace('iterations="60"', f'iterations="{args.iterations}"')
 

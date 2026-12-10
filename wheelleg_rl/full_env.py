@@ -64,7 +64,7 @@ class FullWheelbipeEnv:
         self.xmat = wp.to_torch(self.d.xmat)
 
         self.n = cfg.nworld
-        self.num_obs = 28
+        self.num_obs = 30
         self.num_act = 6
         self.use_graph = cfg.use_graph
         self.graph = None
@@ -156,6 +156,7 @@ class FullWheelbipeEnv:
         self.time[idx] = 0.0
         self.cmd[idx] = cmd
         self.prev_action[idx] = 0.0
+        self.leg_ang[idx] = self.leg_trim
         self.episode_steps[idx] = 0
 
     def reset_all(self) -> torch.Tensor:
@@ -166,6 +167,21 @@ class FullWheelbipeEnv:
         if bool(done.any()):
             self._write_initial(done.nonzero(as_tuple=False).flatten())
         return self._obs()
+
+    def _compute_leg_ang(self) -> None:
+        quat = self.qpos[:, 3:7]
+        yaw = torch.atan2(
+            2.0 * (quat[:, 0] * quat[:, 3] + quat[:, 1] * quat[:, 2]),
+            1.0 - 2.0 * (quat[:, 2] ** 2 + quat[:, 3] ** 2),
+        )
+        cy, sy = torch.cos(yaw), torch.sin(yaw)
+        base_p = self.xpos[:, self.base_id]
+        out = []
+        for body_id in (self.lwheel_body, self.rwheel_body):
+            v = self.xpos[:, body_id] - base_p
+            vh = torch.stack([cy * v[:, 0] + sy * v[:, 1], -sy * v[:, 0] + cy * v[:, 1], v[:, 2]], dim=-1)
+            out.append(torch.atan2(-vh[:, 0], -vh[:, 2]))
+        self.leg_ang = torch.stack(out, dim=-1)
 
     # -------------------------------------------------------------- observation
     def _obs(self) -> torch.Tensor:
@@ -182,7 +198,7 @@ class FullWheelbipeEnv:
         )
         height = self.cmd[:, 2:3] * 5.0
         return torch.cat(
-            [cmd_obs, height, angvel, grav, joint_pos, joint_vel[:, :4], joint_vel[:, 4:], self.prev_action],
+            [cmd_obs, height, angvel, grav, joint_pos, joint_vel[:, :4], joint_vel[:, 4:], self.prev_action, self.leg_ang - self.leg_trim],
             dim=-1,
         )
 
@@ -193,10 +209,10 @@ class FullWheelbipeEnv:
         v = self.qvel
         leg_target = 0.5 * a[:, :4]
         tau_leg = 60.0 * (leg_target - q[:, self.leg_qadr]) - 2.0 * v[:, self.leg_dadr]
-        tau_leg = tau_leg.clamp(-40.0, 40.0)
+        tau_leg = tau_leg.clamp(-15.0, 15.0)
         wheel_target = (10.0 * a[:, 4:6] + self.cfg.wheel_ff * self.cmd[:, 0:1]).clamp(-100.0, 100.0)
         tau_wheel = 0.2 * (wheel_target - v[:, self.wheel_dadr])
-        tau_wheel = tau_wheel.clamp(-5.0, 5.0)
+        tau_wheel = tau_wheel.clamp(-5.6, 5.6)
         ctrl = torch.zeros(self.n, 8, device=self.device)
         ctrl[:, self.ctrl_wheel_idx] = tau_wheel
         ctrl[:, self.ctrl_leg_idx] = tau_leg
@@ -220,6 +236,7 @@ class FullWheelbipeEnv:
             for _ in range(c.frame_skip):
                 self.mjw.step(self.m, self.d)
         self.wp.synchronize()
+        self._compute_leg_ang()
 
         obs = self._obs()
         quat = self.qpos[:, 3:7]
@@ -229,20 +246,6 @@ class FullWheelbipeEnv:
         vx = linvel[:, 0]
         wz = self.qvel[:, 5]
         h = self.qpos[:, 2]
-
-        # absolute leg swing angle in the heading frame (base -> wheel)
-        yaw = torch.atan2(
-            2.0 * (quat[:, 0] * quat[:, 3] + quat[:, 1] * quat[:, 2]),
-            1.0 - 2.0 * (quat[:, 2] ** 2 + quat[:, 3] ** 2),
-        )
-        cy, sy = torch.cos(yaw), torch.sin(yaw)
-        base_p = self.xpos[:, self.base_id]
-        out = []
-        for body_id in (self.lwheel_body, self.rwheel_body):
-            v = self.xpos[:, body_id] - base_p
-            vh = torch.stack([cy * v[:, 0] + sy * v[:, 1], -sy * v[:, 0] + cy * v[:, 1], v[:, 2]], dim=-1)
-            out.append(torch.atan2(-vh[:, 0], -vh[:, 2]))
-        self.leg_ang = torch.stack(out, dim=-1)
 
         att = torch.exp(-(roll ** 2 + pitch ** 2) / c.att_sigma)
         err = self.leg_ang - self.leg_trim
