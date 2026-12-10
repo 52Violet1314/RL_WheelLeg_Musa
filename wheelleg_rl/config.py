@@ -78,6 +78,8 @@ class EnvCfg:
     w_yaw_quad: float = 0.0
     w_speed_floor: float = 0.0
     w_diff_reg: float = 0.0
+    w_neg_vx: float = 0.0
+    w_vx_over: float = 0.0
 
     # convenience
     @property

@@ -384,6 +384,12 @@ class FullWheelbipeEnv:
             )
         if c.w_h_quad > 0.0:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
+        if c.w_vx_over > 0.0:
+            over = torch.relu(vx - self.cmd[:, 0] - 0.05)
+            rew = rew - c.w_vx_over * over ** 2
+        if c.w_neg_vx > 0.0:
+            moving = (self.cmd[:, 0] > 0.05).float()
+            rew = rew - c.w_neg_vx * torch.relu(-vx) * moving
         if c.w_diff_reg > 0.0:
             diff = action[:, 4] - action[:, 5]
             gate = 1.0 - (self.cmd[:, 1].abs() / 0.1).clamp(0.0, 1.0)
