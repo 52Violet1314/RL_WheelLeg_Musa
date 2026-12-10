@@ -76,6 +76,7 @@ class EnvCfg:
     w_leg_rate: float = 0.0
     w_start_att: float = 0.0
     w_yaw_quad: float = 0.0
+    w_speed_floor: float = 0.0
 
     # convenience
     @property

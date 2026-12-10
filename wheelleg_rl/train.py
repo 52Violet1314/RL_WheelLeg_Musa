@@ -35,12 +35,15 @@ def _apply_full_curriculum(env, it: int, total: int) -> None:
     if frac < 1.0 / 3.0:
         env.cfg.cmd_vx = (0.0, 0.15)
         env.cfg.cmd_yaw = (-0.3, 0.3)
+        env.cfg.cmd_height = (0.19, 0.23)
     elif frac < 2.0 / 3.0:
         env.cfg.cmd_vx = (0.0, 0.25)
         env.cfg.cmd_yaw = (-0.4, 0.4)
+        env.cfg.cmd_height = (0.19, 0.245)
     else:
         env.cfg.cmd_vx = (0.0, 0.35)
         env.cfg.cmd_yaw = (-0.45, 0.45)
+        env.cfg.cmd_height = (0.19, 0.26)
 
 
 def train(cfg: TrainCfg):
@@ -207,9 +210,9 @@ def main():
         cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (0.0, 0.4)
-        cfg.env.cmd_yaw = (-0.5, 0.5)
-        cfg.env.cmd_height = (0.19, 0.26)
+        cfg.env.cmd_vx = (0.1, 0.4)
+        cfg.env.cmd_yaw = (-0.3, 0.3)
+        cfg.env.cmd_height = (0.21, 0.25)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2
@@ -220,7 +223,8 @@ def main():
         cfg.env.w_height = 0.2
         cfg.env.w_yaw = 6.0
         cfg.env.w_yaw_quad = 5.0
-        cfg.env.wheel_ff = 10.0
+        cfg.env.w_speed_floor = 0.0
+        cfg.env.wheel_ff = 0.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
         cfg.env.w_ref_vx = 8.0
         cfg.env.w_ref_h = 4.0
@@ -237,9 +241,9 @@ def main():
         cfg.env.tau_leg_max = 20.0
         cfg.env.w_action_rate = 0.05
         cfg.env.w_joint_vel = 0.01
-        cfg.env.w_leg_quad = 2.0
-        cfg.env.w_leg_rate = 0.5
-        cfg.env.w_start_att = 200.0
+        cfg.env.w_leg_quad = 1.0
+        cfg.env.w_leg_rate = 0.3
+        cfg.env.w_start_att = 0.0
     train(cfg)
 
 

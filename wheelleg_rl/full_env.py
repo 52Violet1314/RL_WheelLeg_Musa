@@ -218,11 +218,14 @@ class FullWheelbipeEnv:
         ang = self._pose_ang[idx - 1] * (1 - w) + self._pose_ang[idx] * w
         qpos[:, self._pose_left] = ang
         qpos[:, self._pose_right] = ang
-        qpos[:, 2] = h + r(-0.002, 0.004)
+        # place the CoM over the wheel axle: required forward lean grows as
+        # the stance gets lower (0.083 rad at 0.18 m, 0.069 rad at 0.26 m)
+        pitch0 = 0.074 + (0.23 - h) * 0.18
+        qpos[:, 2] = h - 0.0015 + r(-0.002, 0.003)
         yaw = r(-math.pi, math.pi)
         qpos[:, 3:7] = _quat_from_euler(
             0.01 * torch.randn(n, device=self.device),
-            0.01 * torch.randn(n, device=self.device),
+            pitch0 + 0.005 * torch.randn(n, device=self.device),
             yaw,
         )
         qvel = 0.01 * torch.randn(n, self.mjm.nv, device=self.device)
@@ -381,6 +384,9 @@ class FullWheelbipeEnv:
             )
         if c.w_h_quad > 0.0:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
+        if c.w_speed_floor > 0.0:
+            floor = 0.6 * self.cmd[:, 0].clamp(min=0.0)
+            rew = rew - c.w_speed_floor * torch.relu(floor - vx) ** 2
         if c.w_start_att > 0.0:
             first = (self.episode_steps < 20).float()
             rew = rew - c.w_start_att * first * (roll ** 2 + pitch ** 2)
