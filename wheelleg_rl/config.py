@@ -64,6 +64,14 @@ class EnvCfg:
     ref_vx_sigma: float = 0.05
     ref_h_sigma: float = 0.0025
     ref_leg_sigma: float = 0.1
+    w_h_quad: float = 0.0
+    height_ff: bool = False
+    tau_leg_max: float = 20.0
+    height_kp: float = 0.0
+    height_lock: bool = False
+    leg_kp: float = 60.0
+    leg_kd: float = 2.0
+    gas_torque: float = 0.0
 
     # convenience
     @property

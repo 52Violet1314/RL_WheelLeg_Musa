@@ -45,6 +45,10 @@ def main():
     ap.add_argument("--sim-xml", default=str(REPO / "assets/wheelbipe/wheelbipe_full_train.xml"))
     ap.add_argument("--render-xml", default=str(REPO / "assets/wheelbipe/wheelbipeV14_2.xml"))
     ap.add_argument("--no-graph", action="store_true")
+    ap.add_argument("--height-ff", action="store_true")
+    ap.add_argument("--height-lock", action="store_true")
+    ap.add_argument("--height-kp", type=float, default=0.0)
+    ap.add_argument("--gas-torque", type=float, default=0.0)
     args = ap.parse_args()
 
     import mujoco
@@ -54,6 +58,10 @@ def main():
     cfg.cmd_yaw = (args.yaw, args.yaw)
     cfg.cmd_height = (args.height, args.height)
     cfg.use_graph = not args.no_graph
+    cfg.height_ff = args.height_ff
+    cfg.height_lock = args.height_lock
+    cfg.height_kp = args.height_kp
+    cfg.gas_torque = args.gas_torque
     env = FullWheelbipeEnv(cfg)
 
     policy = None

@@ -206,7 +206,7 @@ def main():
         cfg.curriculum = False
         cfg.env.cmd_vx = (0.0, 0.4)
         cfg.env.cmd_yaw = (-0.1, 0.1)
-        cfg.env.cmd_height = (0.18, 0.21)
+        cfg.env.cmd_height = (0.22, 0.245)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2
@@ -217,12 +217,22 @@ def main():
         cfg.env.w_height = 0.2
         cfg.env.w_yaw = 0.5
         cfg.env.wheel_ff = 50.0
-        cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs.npz")
+        cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
         cfg.env.w_ref_vx = 4.0
-        cfg.env.w_ref_h = 1.0
+        cfg.env.w_ref_h = 4.0
         cfg.env.w_ref_leg = 5.0
         cfg.env.ref_vx_sigma = 0.2
+        cfg.env.ref_h_sigma = 0.01
+        cfg.env.w_h_quad = 100.0
+        cfg.env.w_height = 0.3
         cfg.env.w_att = 4.5
+        cfg.env.height_ff = True
+        cfg.env.height_lock = True
+        cfg.env.height_kp = 10.0
+        cfg.env.gas_torque = 15.0
+        cfg.env.tau_leg_max = 20.0
+        cfg.env.w_action_rate = 0.05
+        cfg.env.w_joint_vel = 0.005
     train(cfg)
 
 

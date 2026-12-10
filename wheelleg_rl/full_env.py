@@ -83,6 +83,10 @@ class FullWheelbipeEnv:
         self.wheel_names = [names["l_wheel"], names["r_wheel"]]
         self.leg_qadr = [self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, n)] for n in self.leg_names]
         self.leg_dadr = [self.mjm.jnt_dofadr[_ids(mujoco, self.mjm, n)] for n in self.leg_names]
+        self.rear2_dadr = [
+            self.mjm.jnt_dofadr[_ids(mujoco, self.mjm, n)]
+            for n in ("left_rear2_joint", "right_rear2_joint")
+        ]
         self.wheel_qadr = [self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, n)] for n in self.wheel_names]
         self.wheel_dadr = [self.mjm.jnt_dofadr[_ids(mujoco, self.mjm, n)] for n in self.wheel_names]
         self.gimbal_yaw_qadr = self.mjm.jnt_qposadr[_ids(mujoco, self.mjm, "gimbal_yaw_joint")]
@@ -116,6 +120,19 @@ class FullWheelbipeEnv:
         self.leg_trim = torch.tensor(trims, dtype=torch.float32, device=self.device)
 
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
+        # height -> (front1, rear1) joint-target feed-forward, from five-bar IK
+        self._hff_h = torch.tensor(
+            [0.16, 0.17, 0.18, 0.19, 0.20, 0.21, 0.22, 0.23, 0.24, 0.25, 0.26, 0.27, 0.28, 0.29, 0.30],
+            device=self.device,
+        )
+        self._hff_front = torch.tensor(
+            [-0.1495, -0.0838, -0.0256, 0.0270, 0.0754, 0.1206, 0.1632, 0.2037, 0.2426, 0.2802, 0.3168, 0.3526, 0.3877, 0.4223, 0.4567],
+            device=self.device,
+        )
+        self._hff_rear = torch.tensor(
+            [0.1473, 0.0829, 0.0256, -0.0263, -0.0741, -0.1187, -0.1609, -0.2012, -0.2398, -0.2772, -0.3136, -0.3492, -0.3842, -0.4187, -0.4529],
+            device=self.device,
+        )
         self.episode_steps = torch.zeros(self.n, dtype=torch.long, device=self.device)
         self.prev_action = torch.zeros(self.n, self.num_act, device=self.device)
         self.cmd = torch.zeros(self.n, 3, device=self.device)
@@ -234,9 +251,31 @@ class FullWheelbipeEnv:
         a = action.clamp(-10.0, 10.0)
         q = self.qpos
         v = self.qvel
-        leg_target = 0.5 * a[:, :4]
-        tau_leg = 60.0 * (leg_target - q[:, self.leg_qadr]) - 2.0 * v[:, self.leg_dadr]
-        tau_leg = tau_leg.clamp(-20.0, 20.0)
+        raw = 0.5 * a[:, :4]
+        leg_target = raw
+        if self.cfg.height_ff:
+            h = self.cmd[:, 2].clamp(float(self._hff_h[0]), float(self._hff_h[-1]))
+            idx = torch.searchsorted(self._hff_h, h).clamp(1, self._hff_h.numel() - 1)
+            h0 = self._hff_h[idx - 1]
+            h1 = self._hff_h[idx]
+            w = (h - h0) / (h1 - h0)
+            front = self._hff_front[idx - 1] * (1 - w) + self._hff_front[idx] * w
+            rear = self._hff_rear[idx - 1] * (1 - w) + self._hff_rear[idx] * w
+            if self.cfg.height_lock:
+                # five-bar decomposition: front+rear = leg angle, front-rear = leg length.
+                # The height command owns the length; the policy only gets the angle.
+                s = 0.5 * (front - rear)
+                if self.cfg.height_kp > 0.0:
+                    s = s + (self.cfg.height_kp * (self.cmd[:, 2] - q[:, 2])).clamp(-0.3, 0.3)
+                ang = 0.5 * (raw[:, 2:4] + raw[:, 0:2])
+                leg_target = torch.stack([-s + ang[:, 0], -s + ang[:, 1], s + ang[:, 0], s + ang[:, 1]], dim=-1)
+            else:
+                leg_target = raw + torch.stack([rear, rear, front, front], dim=-1)
+                if self.cfg.height_kp > 0.0:
+                    ext = (self.cfg.height_kp * (self.cmd[:, 2] - q[:, 2])).clamp(-0.6, 0.6)
+                    leg_target = leg_target + torch.stack([-ext, -ext, ext, ext], dim=-1)
+        tau_leg = self.cfg.leg_kp * (leg_target - q[:, self.leg_qadr]) - self.cfg.leg_kd * v[:, self.leg_dadr]
+        tau_leg = tau_leg.clamp(-self.cfg.tau_leg_max, self.cfg.tau_leg_max)
         wheel_target = (10.0 * a[:, 4:6] + self.cfg.wheel_ff * self.cmd[:, 0:1]).clamp(-100.0, 100.0)
         tau_wheel = 0.2 * (wheel_target - v[:, self.wheel_dadr])
         tau_wheel = tau_wheel.clamp(-5.6, 5.6)
@@ -254,6 +293,8 @@ class FullWheelbipeEnv:
         prev_action = self.prev_action.clone()
         self.prev_action.copy_(action)
         self.ctrl.copy_(self._torques(action))
+        if self.cfg.gas_torque != 0.0:
+            self.qfrc_applied[:, self.rear2_dadr] = self.cfg.gas_torque
 
         torch.musa.synchronize()
         if self.graph is not None:
@@ -293,6 +334,8 @@ class FullWheelbipeEnv:
             rew = rew + c.w_ref_leg * torch.exp(
                 -((self.leg_ang[:, 0] - rt[:, 0]) ** 2 + (self.leg_ang[:, 1] - rt[:, 1]) ** 2) / c.ref_leg_sigma
             )
+        if c.w_h_quad > 0.0:
+            rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
         rew = rew - c.w_action_rate * ((action - prev_action) ** 2).mean(dim=-1)
         rew = rew - c.w_joint_vel * (self.qvel[:, self.leg_dadr] ** 2).mean(dim=-1)
 
