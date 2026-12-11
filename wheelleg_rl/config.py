@@ -68,6 +68,11 @@ class EnvCfg:
     height_ff: bool = False
     tau_leg_max: float = 20.0
     height_kp: float = 0.0
+    height_ki: float = 0.0
+    height_kd: float = 0.0
+    height_i_clamp: float = 0.03
+    leg_angle_rate: float = 0.0
+    height_slew: float = 0.0
     height_lock: bool = False
     leg_kp: float = 60.0
     leg_kd: float = 2.0
@@ -80,6 +85,7 @@ class EnvCfg:
     w_diff_reg: float = 0.0
     w_neg_vx: float = 0.0
     w_vx_over: float = 0.0
+    w_pitch_quad: float = 0.0
 
     # convenience
     @property

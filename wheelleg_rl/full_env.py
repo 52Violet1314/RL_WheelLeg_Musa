@@ -120,6 +120,10 @@ class FullWheelbipeEnv:
         self.leg_trim = torch.tensor(trims, dtype=torch.float32, device=self.device)
 
         self.prev_leg_ang = self.leg_trim.repeat(self.n, 1).clone()
+        self.height_i = torch.zeros(self.n, device=self.device)
+        self.height_e_prev = torch.zeros(self.n, device=self.device)
+        self.leg_target_ang_prev = torch.zeros(self.n, 2, device=self.device)
+        self.height_s_prev = torch.zeros(self.n, device=self.device)
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
         # height -> (front1, rear1) joint-target feed-forward, from five-bar IK
         self._hff_h = torch.tensor(
@@ -247,6 +251,12 @@ class FullWheelbipeEnv:
         self.prev_action[idx] = 0.0
         self.leg_ang[idx] = self.leg_trim
         self.prev_leg_ang[idx] = self.leg_trim
+        self.height_i[idx] = 0.0
+        self.height_e_prev[idx] = 0.0
+        self.leg_target_ang_prev[idx] = 0.0
+        # start the length slew limiter at the IK pose length, not zero
+        s0 = 0.5 * (self.qpos[idx][:, self.leg_qadr[2]] - self.qpos[idx][:, self.leg_qadr[0]])
+        self.height_s_prev[idx] = s0
         self.episode_steps[idx] = 0
 
     def reset_all(self) -> torch.Tensor:
@@ -311,9 +321,25 @@ class FullWheelbipeEnv:
                 # five-bar decomposition: front+rear = leg angle, front-rear = leg length.
                 # The height command owns the length; the policy only gets the angle.
                 s = 0.5 * (front - rear)
-                if self.cfg.height_kp > 0.0:
-                    s = s + (self.cfg.height_kp * (self.cmd[:, 2] - q[:, 2])).clamp(-0.3, 0.3)
+                e = self.cmd[:, 2] - q[:, 2]
+                if self.cfg.height_ki > 0.0 or self.cfg.height_kd > 0.0:
+                    dt = self.cfg.control_dt
+                    self.height_i.add_(e * dt).clamp_(-self.cfg.height_i_clamp, self.cfg.height_i_clamp)
+                    de = (e - self.height_e_prev) / dt
+                    self.height_e_prev.copy_(e)
+                    s = s + self.cfg.height_kp * e + self.cfg.height_ki * self.height_i + self.cfg.height_kd * de
+                else:
+                    s = s + (self.cfg.height_kp * e).clamp(-0.3, 0.3)
+                s = s.clamp(-0.6, 0.6)
+                if self.cfg.height_slew > 0.0:
+                    lim = self.cfg.height_slew
+                    s = torch.maximum(torch.minimum(s, self.height_s_prev + lim), self.height_s_prev - lim)
+                    self.height_s_prev.copy_(s)
                 ang = 0.5 * (raw[:, 2:4] + raw[:, 0:2])
+                if self.cfg.leg_angle_rate > 0.0:
+                    lim = self.cfg.leg_angle_rate
+                    ang = torch.maximum(torch.minimum(ang, self.leg_target_ang_prev + lim), self.leg_target_ang_prev - lim)
+                    self.leg_target_ang_prev.copy_(ang)
                 leg_target = torch.stack([-s + ang[:, 0], -s + ang[:, 1], s + ang[:, 0], s + ang[:, 1]], dim=-1)
             else:
                 leg_target = raw + torch.stack([rear, rear, front, front], dim=-1)
@@ -384,6 +410,8 @@ class FullWheelbipeEnv:
             )
         if c.w_h_quad > 0.0:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
+        if c.w_pitch_quad > 0.0:
+            rew = rew - c.w_pitch_quad * pitch ** 2
         if c.w_vx_over > 0.0:
             over = torch.relu(vx - self.cmd[:, 0] - 0.05)
             rew = rew - c.w_vx_over * over ** 2

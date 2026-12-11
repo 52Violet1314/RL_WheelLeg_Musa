@@ -212,7 +212,7 @@ def main():
         cfg.curriculum = False
         cfg.env.cmd_vx = (0.1, 0.35)
         cfg.env.cmd_yaw = (-0.3, 0.3)
-        cfg.env.cmd_height = (0.21, 0.25)
+        cfg.env.cmd_height = (0.19, 0.26)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2
@@ -227,7 +227,7 @@ def main():
         cfg.env.w_diff_reg = 10.0
         cfg.env.wheel_ff = 0.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
-        cfg.env.w_ref_vx = 12.0
+        cfg.env.w_ref_vx = 8.0
         cfg.env.w_ref_h = 4.0
         cfg.env.w_ref_leg = 8.0
         cfg.env.ref_vx_sigma = 0.15
@@ -238,11 +238,15 @@ def main():
         cfg.env.height_ff = True
         cfg.env.height_lock = True
         cfg.env.height_kp = 10.0
+        cfg.env.height_ki = 3.0
+        cfg.env.height_kd = 0.0
+        cfg.env.height_i_clamp = 0.05
+        cfg.env.w_pitch_quad = 300.0
         cfg.env.gas_torque = 15.0
         cfg.env.tau_leg_max = 20.0
         cfg.env.w_action_rate = 0.15
         cfg.env.w_neg_vx = 20.0
-        cfg.env.w_vx_over = 50.0
+        cfg.env.w_vx_over = 200.0
         cfg.env.w_joint_vel = 0.01
         cfg.env.w_leg_quad = 3.0
         cfg.env.w_leg_rate = 1.0
