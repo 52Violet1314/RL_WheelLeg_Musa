@@ -218,7 +218,7 @@ def main():
         cfg.env.vx_sweep_amp = 0.0
         cfg.env.w_spin_drift = 500.0
         cfg.env.w_spin_pos = 1000.0
-        cfg.env.spin_prob = 0.25
+        cfg.env.spin_prob = 0.10
         cfg.env.leg_len_res = 0.0
         cfg.env.cmd_yaw = (-0.5, 0.5)
         cfg.env.cmd_height = (0.23, 0.23)

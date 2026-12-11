@@ -642,3 +642,25 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 
 > v48（激进速度 + 25% 旋转目标合一）训练发散，未发布；
 > 当前竞速和陀螺仍是两个 checkpoint，下一步做稳定的单策略混合训练。
+
+### v49：单策略（竞速 + 平滑 + 原地陀螺）
+
+- 从 v44_50 出发，平滑高度 PID `kp=5, ki=2, kd=1, i_clamp=0.08`
+- 激进速度 0.25–0.5，yaw ±0.5，10% 原地旋转目标，lr 1e-5
+- 当前最佳 checkpoint：**model_50**
+
+| 模式 | 结果 |
+|---|---|
+| 直线 0.6 m/s | **0.5 cm**，2.5 m 约 4 s |
+| S 弯 0.4 m/s | **6.7 cm**，7.3 s |
+| 原地陀螺 0.8 rad/s | 6 s 转约 5 rad，漂移 final 0.35 m |
+| 底盘高度峰峰 | **1.0 cm**（旧 PID 2.4 cm） |
+
+- 视频：
+  - 单策略 S 0.4：[release/course_s_one.mp4](release/course_s_one.mp4)
+  - 单策略直线 0.6：[release/course_straight_one.mp4](release/course_straight_one.mp4)
+  - 单策略陀螺：[release/course_spin_one.mp4](release/course_spin_one.mp4)
+- 权重：`release/full_v49_model_50.pt`
+
+> 同一个策略现在覆盖直线、S 弯、原地陀螺；S 0.4 是稳定上限，
+> 0.5 会偏出路线。陀螺仍有约 0.35 m 的最终漂移。
