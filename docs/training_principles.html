@@ -1,0 +1,3849 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>轮腿机器人 · 强化学习训练原理课</title>
+<meta name="description" content="写给新手的轮腿机器人强化学习训练原理图解：观测、动作、奖励、PPO、课程学习与调试，全部来自这个仓库的真实代码与训练日志。">
+<style>
+/* ============================================================
+   0. DESIGN TOKENS
+   ============================================================ */
+:root{
+  --paper:#f6f3ec;
+  --paper-2:#efeae0;
+  --card:#fffdf8;
+  --ink:#111827;
+  --ink-2:#1f2937;
+  --muted:#5f6b7c;
+  --muted-2:#8a94a6;
+  --line:#e3ded2;
+  --line-strong:#d2cabb;
+  --orange:#ef5b2a;
+  --orange-2:#ff7a4d;
+  --orange-soft:#fff0e8;
+  --teal:#0e7c72;
+  --teal-2:#14b8a6;
+  --teal-soft:#e5f4f0;
+  --blue:#2f5fe0;
+  --blue-soft:#eaf0ff;
+  --yellow:#e6a700;
+  --yellow-soft:#fff6d9;
+  --red:#c2412d;
+  --red-soft:#fdece8;
+  --dark:#0b1220;
+  --dark-2:#111c30;
+  --dark-3:#1e2c44;
+  --radius:22px;
+  --radius-sm:14px;
+  --shadow:0 22px 60px rgba(31,41,55,.09);
+  --shadow-sm:0 8px 24px rgba(31,41,55,.07);
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --mono:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  --max:1220px;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:88px}
+body{
+  margin:0;
+  font-family:var(--sans);
+  color:var(--ink);
+  background:
+    radial-gradient(900px 500px at 8% 4%,rgba(239,91,42,.055),transparent 60%),
+    radial-gradient(1000px 600px at 95% 30%,rgba(14,124,114,.05),transparent 60%),
+    var(--paper);
+  line-height:1.78;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+  overflow-x:hidden;
+}
+body::before{
+  content:"";
+  position:fixed;
+  inset:0;
+  pointer-events:none;
+  z-index:0;
+  opacity:.35;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120' viewBox='0 0 120 120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='.035'/%3E%3C/svg%3E");
+}
+::selection{background:rgba(239,91,42,.2)}
+img,svg,video{max-width:100%}
+button,input{font-family:inherit}
+button{cursor:pointer}
+a{color:var(--teal);text-decoration-thickness:1px;text-underline-offset:3px}
+a:hover{color:var(--orange)}
+:focus-visible{outline:3px solid rgba(239,91,42,.45);outline-offset:3px;border-radius:6px}
+.mono{font-family:var(--mono)}
+.muted{color:var(--muted)}
+.nowrap{white-space:nowrap}
+
+/* ============================================================
+   1. TOP BAR / PROGRESS
+   ============================================================ */
+.topbar{
+  position:sticky;top:0;z-index:60;
+  background:rgba(246,243,236,.86);
+  backdrop-filter:blur(16px) saturate(1.25);
+  border-bottom:1px solid rgba(210,202,187,.65);
+}
+.nav-inner{
+  max-width:var(--max);
+  margin:0 auto;
+  display:flex;align-items:center;gap:22px;
+  padding:12px 24px;
+}
+.brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink);flex:0 0 auto}
+.brand-mark{
+  width:34px;height:34px;border-radius:11px;
+  background:linear-gradient(145deg,var(--ink),#2c3b55);
+  display:grid;place-items:center;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.12),0 5px 14px rgba(17,24,39,.18);
+}
+.brand-mark svg{width:21px;height:21px;display:block}
+.brand-text{display:flex;flex-direction:column;line-height:1.1}
+.brand-text strong{font-size:13px;letter-spacing:.08em}
+.brand-text span{font-size:10px;color:var(--muted);letter-spacing:.14em;margin-top:3px}
+.nav-links{
+  display:flex;align-items:center;gap:2px;
+  margin-left:auto;
+  overflow-x:auto;
+  scrollbar-width:none;
+}
+.nav-links::-webkit-scrollbar{display:none}
+.nav-links a{
+  color:var(--muted);text-decoration:none;
+  font-size:12.5px;font-weight:600;
+  padding:8px 10px;border-radius:999px;white-space:nowrap;
+  transition:background .2s ease,color .2s ease;
+}
+.nav-links a:hover{background:rgba(17,24,39,.06);color:var(--ink)}
+.nav-links a.active{background:var(--ink);color:#fff}
+.progress-track{position:absolute;left:0;right:0;bottom:-1px;height:2px;background:transparent}
+.progress-bar{height:100%;width:0;background:linear-gradient(90deg,var(--orange),var(--teal-2));transition:width .1s linear}
+
+/* ============================================================
+   2. HERO
+   ============================================================ */
+.hero{
+  position:relative;
+  color:#f7fafc;
+  background:
+    radial-gradient(860px 500px at 78% 20%,rgba(20,184,166,.22),transparent 62%),
+    radial-gradient(760px 480px at 12% 82%,rgba(239,91,42,.22),transparent 62%),
+    linear-gradient(145deg,#09111f 0%,#0c1526 46%,#101b2e 100%);
+  overflow:hidden;
+  border-radius:0 0 44px 44px;
+  isolation:isolate;
+}
+.hero::before{
+  content:"";
+  position:absolute;inset:0;z-index:-1;opacity:.5;
+  background-image:
+    linear-gradient(rgba(148,163,184,.09) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(148,163,184,.09) 1px,transparent 1px);
+  background-size:58px 58px;
+  mask-image:linear-gradient(to bottom,black 0%,rgba(0,0,0,.85) 60%,transparent 100%);
+}
+.hero::after{
+  content:"";
+  position:absolute;width:460px;height:460px;border-radius:50%;
+  border:1px solid rgba(20,184,166,.16);
+  right:-140px;top:-120px;z-index:-1;
+  box-shadow:0 0 0 60px rgba(20,184,166,.025),0 0 0 120px rgba(20,184,166,.02);
+}
+.hero-inner{
+  max-width:var(--max);margin:0 auto;
+  padding:76px 24px 64px;
+  display:grid;grid-template-columns:1.02fr .98fr;gap:54px;align-items:center;
+}
+.eyebrow{
+  display:inline-flex;align-items:center;gap:9px;
+  font-family:var(--mono);font-size:11.5px;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;
+  color:#5eead4;
+}
+.eyebrow::before{content:"";width:22px;height:1px;background:#5eead4;display:inline-block}
+.hero h1{
+  margin:18px 0 22px;
+  font-size:clamp(39px,5.3vw,68px);
+  line-height:1.07;
+  letter-spacing:-.035em;
+  font-weight:800;
+}
+.hero h1 em{
+  font-style:normal;color:#fdba74;
+  position:relative;z-index:0;white-space:nowrap;
+}
+.hero h1 em::after{
+  content:"";position:absolute;left:0;right:0;bottom:4px;height:8px;
+  background:rgba(253,186,116,.16);border-radius:4px;z-index:-1;
+}
+.hero-lead{
+  max-width:600px;
+  color:#c7d2e2;
+  font-size:17px;line-height:1.85;
+  margin:0;
+}
+.hero-actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:30px}
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:9px;
+  border:1px solid transparent;border-radius:999px;
+  padding:12px 20px;font-size:14px;font-weight:700;line-height:1;
+  text-decoration:none;transition:transform .18s ease,box-shadow .18s ease,background .18s ease;
+}
+.btn:hover{transform:translateY(-2px)}
+.btn-primary{background:var(--orange);color:#fff;box-shadow:0 12px 28px rgba(239,91,42,.28)}
+.btn-primary:hover{background:#e64e1f;color:#fff;box-shadow:0 16px 34px rgba(239,91,42,.34)}
+.btn-ghost{background:rgba(255,255,255,.06);color:#e5edf8;border-color:rgba(255,255,255,.18)}
+.btn-ghost:hover{background:rgba(255,255,255,.12);color:#fff}
+.btn svg{width:16px;height:16px}
+.hero-stats{display:flex;flex-wrap:wrap;gap:30px;margin-top:40px}
+.hero-stat{min-width:76px}
+.hero-stat strong{display:block;font-family:var(--mono);font-size:23px;line-height:1.1;letter-spacing:-.03em;color:#fff}
+.hero-stat span{display:block;font-size:11px;letter-spacing:.08em;color:#8391a8;margin-top:7px}
+.hero-visual{position:relative;perspective:1200px}
+.sim-card{
+  position:relative;
+  background:linear-gradient(160deg,rgba(30,44,68,.9),rgba(11,18,32,.96));
+  border:1px solid rgba(148,163,184,.28);
+  border-radius:26px;
+  padding:11px;
+  box-shadow:0 40px 110px rgba(0,0,0,.48),inset 0 1px 0 rgba(255,255,255,.08);
+  transform:rotate(-1.2deg);
+  transition:transform .4s ease;
+}
+.sim-card:hover{transform:rotate(0) translateY(-4px)}
+.sim-top{display:flex;align-items:center;gap:8px;padding:2px 6px 10px}
+.sim-dot{width:8px;height:8px;border-radius:50%;background:#334155;display:inline-block}
+.sim-dot.live{background:#34d399;box-shadow:0 0 0 4px rgba(52,211,153,.12)}
+.sim-label{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:#8ea0b8;margin-left:2px}
+.sim-time{margin-left:auto;font-family:var(--mono);font-size:10px;color:#64748b}
+.sim-video-wrap{position:relative;border-radius:17px;overflow:hidden;background:#0f172a;border:1px solid rgba(148,163,184,.16)}
+.sim-video-wrap video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;background:#0f172a;cursor:pointer}
+.sim-video-wrap::after{
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(to top,rgba(2,6,23,.5),transparent 42%);
+}
+.sim-caption{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 6px 2px;font-size:11px;color:#94a3b8;
+}
+.sim-caption strong{color:#e2e8f0;font-weight:600}
+.sim-caption .rec{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;color:#fda4af}
+.sim-caption .rec::before{content:"";width:6px;height:6px;border-radius:50%;background:#fb7185;animation:blink 1.6s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+.float-chip{
+  position:absolute;z-index:3;
+  display:flex;flex-direction:column;gap:2px;
+  background:rgba(9,17,31,.84);
+  border:1px solid rgba(148,163,184,.25);
+  border-radius:12px;
+  padding:8px 11px;
+  box-shadow:0 10px 30px rgba(0,0,0,.3);
+  backdrop-filter:blur(8px);
+  font-family:var(--mono);
+}
+.float-chip b{font-size:10px;letter-spacing:.08em;color:#5eead4;font-weight:600}
+.float-chip span{font-size:11px;color:#cbd5e1}
+.chip-a{top:-18px;left:-18px;animation:floaty 6s ease-in-out infinite}
+.chip-b{top:22%;right:-16px;animation:floaty 7s ease-in-out infinite .8s}
+.chip-c{bottom:16%;left:-22px;animation:floaty 6.6s ease-in-out infinite .4s}
+.chip-d{bottom:-18px;right:10%;animation:floaty 7.4s ease-in-out infinite 1.2s}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+.scroll-cue{
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  padding:0 0 24px;color:#6f7f96;font-size:10.5px;letter-spacing:.14em;
+  font-family:var(--mono);position:relative;z-index:2;
+}
+.scroll-cue::before{content:"";width:34px;height:1px;background:rgba(148,163,184,.3)}
+.scroll-cue::after{content:"";width:34px;height:1px;background:rgba(148,163,184,.3)}
+
+/* ============================================================
+   3. SECTIONS & COMMON COMPONENTS
+   ============================================================ */
+.section{max-width:var(--max);margin:0 auto;padding:92px 24px}
+.band{border-top:1px solid var(--line);background:rgba(255,255,255,.34)}
+.band-warm{background:linear-gradient(180deg,rgba(239,234,224,.7),rgba(246,243,236,0))}
+.section-head{max-width:840px;margin-bottom:42px}
+.section-num{
+  font-family:var(--mono);font-size:11.5px;font-weight:700;
+  letter-spacing:.2em;color:var(--orange);
+}
+.section h2{
+  margin:12px 0 16px;
+  font-size:clamp(29px,3.8vw,46px);
+  line-height:1.16;letter-spacing:-.025em;font-weight:800;
+}
+.section h3{margin:0 0 10px;font-size:20px;line-height:1.35;letter-spacing:-.01em}
+.section h4{margin:0 0 8px;font-size:15px;line-height:1.4}
+.lead{font-size:17.5px;line-height:1.85;color:var(--muted);margin:0}
+.lead strong{color:var(--ink)}
+.grid-2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.grid-4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.card{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:26px;
+  box-shadow:var(--shadow-sm);
+}
+.card.flat{box-shadow:none}
+.card p:last-child{margin-bottom:0}
+.card-kicker{
+  font-family:var(--mono);font-size:10.5px;font-weight:700;
+  letter-spacing:.16em;text-transform:uppercase;color:var(--orange);
+  margin-bottom:12px;
+}
+.icon-box{
+  width:42px;height:42px;border-radius:13px;
+  display:grid;place-items:center;margin-bottom:16px;
+  background:var(--orange-soft);color:var(--orange);
+}
+.icon-box.teal{background:var(--teal-soft);color:var(--teal)}
+.icon-box.blue{background:var(--blue-soft);color:var(--blue)}
+.icon-box.yellow{background:var(--yellow-soft);color:#a16207}
+.icon-box svg{width:22px;height:22px}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  border:1px solid var(--line-strong);
+  background:rgba(255,255,255,.6);
+  color:var(--muted);
+  border-radius:999px;padding:5px 10px;
+  font-size:11px;font-weight:650;line-height:1.2;white-space:nowrap;
+  text-decoration:none;
+}
+.pill.orange{background:var(--orange-soft);border-color:#f9cdbb;color:#b43c17}
+.pill.teal{background:var(--teal-soft);border-color:#bfe5dd;color:#0b635b}
+.pill.blue{background:var(--blue-soft);border-color:#cfdcff;color:#2547b8}
+.pill.yellow{background:var(--yellow-soft);border-color:#f1dfa0;color:#8a6100}
+.callout{
+  position:relative;
+  border:1px solid var(--line);
+  border-left:4px solid var(--orange);
+  border-radius:0 var(--radius-sm) var(--radius-sm) 0;
+  background:linear-gradient(90deg,var(--orange-soft),rgba(255,253,248,.88));
+  padding:20px 22px;
+  margin:22px 0;
+}
+.callout.teal{border-left-color:var(--teal);background:linear-gradient(90deg,var(--teal-soft),rgba(255,253,248,.88))}
+.callout.blue{border-left-color:var(--blue);background:linear-gradient(90deg,var(--blue-soft),rgba(255,253,248,.88))}
+.callout.warn{border-left-color:var(--red);background:linear-gradient(90deg,var(--red-soft),rgba(255,253,248,.88))}
+.callout-title{font-weight:800;font-size:14px;margin-bottom:5px;display:flex;align-items:center;gap:8px}
+.callout p{margin:0;color:var(--ink-2);font-size:14.5px;line-height:1.75}
+.callout p + p{margin-top:8px}
+.formula{
+  font-family:var(--mono);
+  background:#0f172a;color:#e2e8f0;
+  border-radius:14px;padding:16px 18px;
+  font-size:12.5px;line-height:1.85;overflow-x:auto;
+  border:1px solid #23314a;
+}
+.formula .c1{color:#fdba74}
+.formula .c2{color:#5eead4}
+.formula .c3{color:#93c5fd}
+.formula .c4{color:#fca5a5}
+.formula .cm{color:#64748b}
+.code{
+  font-family:var(--mono);
+  background:#0f172a;color:#dbe7f7;
+  border-radius:14px;padding:16px 18px;
+  font-size:12.5px;line-height:1.8;overflow-x:auto;
+  border:1px solid #23314a;white-space:pre;
+}
+.code .cm{color:#64748b}
+.code .k{color:#5eead4}
+.code .s{color:#fdba74}
+.code .n{color:#93c5fd}
+.section-divider{height:1px;background:linear-gradient(90deg,transparent,var(--line-strong),transparent);margin:0 auto;max-width:var(--max)}
+
+/* ============================================================
+   4. CHAPTER 01 — LOOP
+   ============================================================ */
+.loop-wrap{display:grid;grid-template-columns:1.02fr .98fr;gap:30px;align-items:stretch}
+.loop-map{
+  position:relative;min-height:470px;
+  border-radius:var(--radius);
+  background:
+    radial-gradient(circle at 50% 50%,rgba(20,184,166,.07),transparent 58%),
+    linear-gradient(145deg,#fffdf8,#f4f0e7);
+  border:1px solid var(--line);
+  overflow:hidden;
+}
+.loop-map::before{
+  content:"";position:absolute;inset:0;opacity:.55;
+  background-image:radial-gradient(circle,rgba(95,107,124,.24) 1px,transparent 1px);
+  background-size:22px 22px;
+  mask-image:radial-gradient(circle at 50% 50%,black,transparent 72%);
+}
+.loop-ring{position:absolute;inset:8%;width:84%;height:84%;pointer-events:none}
+.loop-ring .ring{fill:none;stroke:#c9c1b2;stroke-width:1.1;stroke-dasharray:3 4}
+.loop-ring .orbit{fill:none;stroke:url(#loopGrad);stroke-width:2;stroke-linecap:round;stroke-dasharray:6 8;opacity:.85;animation:dashmove 18s linear infinite}
+@keyframes dashmove{to{stroke-dashoffset:-200}}
+.loop-node{
+  position:absolute;transform:translate(-50%,-50%);
+  width:132px;padding:11px 12px;
+  border:1px solid var(--line-strong);border-radius:15px;
+  background:rgba(255,253,248,.95);
+  color:var(--ink);text-align:left;
+  box-shadow:0 8px 22px rgba(31,41,55,.09);
+  transition:transform .2s ease,box-shadow .2s ease,background .2s ease,color .2s ease;
+}
+.loop-node:hover{transform:translate(-50%,-50%) translateY(-3px);box-shadow:0 14px 30px rgba(31,41,55,.14)}
+.loop-node.active{background:var(--ink);color:#fff;border-color:var(--ink);box-shadow:0 16px 34px rgba(17,24,39,.24)}
+.loop-node .n-top{display:flex;align-items:center;gap:7px;margin-bottom:3px}
+.loop-node .n-idx{
+  width:18px;height:18px;border-radius:50%;display:grid;place-items:center;
+  font-family:var(--mono);font-size:9px;font-weight:800;
+  background:var(--orange-soft);color:#b43c17;flex:0 0 auto;
+}
+.loop-node.active .n-idx{background:rgba(255,255,255,.15);color:#fdba74}
+.loop-node .n-name{font-size:12.5px;font-weight:800;line-height:1.2}
+.loop-node .n-sub{font-size:10px;line-height:1.45;color:var(--muted);margin-top:2px}
+.loop-node.active .n-sub{color:#b8c4d6}
+.loop-center{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:156px;height:156px;border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+  background:radial-gradient(circle at 35% 28%,#24334e,#0b1220 72%);
+  color:#f8fafc;border:5px solid rgba(255,253,248,.92);
+  box-shadow:0 20px 48px rgba(17,24,39,.26),0 0 0 1px rgba(17,24,39,.1);
+  z-index:2;
+}
+.loop-center .pi{font-family:var(--mono);font-size:30px;line-height:1;color:#fdba74;font-weight:700}
+.loop-center .ct{font-size:12px;font-weight:800;margin-top:7px}
+.loop-center .cs{font-size:9.5px;color:#94a3b8;margin-top:4px;line-height:1.35;padding:0 14px}
+.loop-detail{
+  border-radius:var(--radius);padding:30px;
+  background:var(--card);border:1px solid var(--line);
+  box-shadow:var(--shadow);display:flex;flex-direction:column;
+  min-height:470px;
+}
+.detail-eyebrow{
+  display:flex;align-items:center;gap:8px;
+  font-family:var(--mono);font-size:10.5px;font-weight:700;
+  letter-spacing:.14em;color:var(--teal);text-transform:uppercase;
+}
+.detail-eyebrow .dot{width:7px;height:7px;border-radius:50%;background:var(--teal);box-shadow:0 0 0 4px rgba(14,124,114,.1)}
+.detail-title{margin:12px 0 10px;font-size:27px;line-height:1.2;letter-spacing:-.02em}
+.detail-body{color:var(--muted);font-size:15px;line-height:1.85;margin:0}
+.detail-body strong{color:var(--ink)}
+.detail-facts{margin-top:auto;padding-top:22px;display:flex;flex-wrap:wrap;gap:8px}
+.detail-facts .fact{
+  background:var(--paper);border:1px solid var(--line);
+  border-radius:10px;padding:7px 10px;font-size:11px;color:var(--muted);
+}
+.detail-facts .fact b{color:var(--ink);font-family:var(--mono);font-size:11px}
+.detail-progress{display:flex;gap:5px;margin-top:18px}
+.detail-progress i{height:3px;flex:1;background:var(--line);border-radius:2px;transition:background .2s}
+.detail-progress i.on{background:var(--orange)}
+.compare-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}
+.compare-card{border-radius:16px;padding:20px;border:1px solid var(--line);background:var(--card)}
+.compare-card.supervised{background:linear-gradient(160deg,#f7f9ff,#eef3ff);border-color:#d8e2ff}
+.compare-card.rl{background:linear-gradient(160deg,#fff9f4,#fff1e8);border-color:#f6d3bf}
+.compare-head{display:flex;align-items:center;gap:8px;font-weight:800;font-size:14px;margin-bottom:10px}
+.compare-card ul{margin:0;padding-left:18px;color:var(--muted);font-size:13.5px;line-height:1.85}
+.compare-card li::marker{color:var(--muted-2)}
+.three-line{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:22px;
+}
+.three-line .tl{
+  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;
+}
+.three-line .tl b{display:block;font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--orange);margin-bottom:6px}
+.three-line .tl span{font-size:13px;color:var(--ink-2);line-height:1.6;display:block}
+
+/* ============================================================
+   5. CHAPTER 02 — ROBOT
+   ============================================================ */
+.anatomy-wrap{display:grid;grid-template-columns:1.08fr .92fr;gap:22px;align-items:stretch}
+.anatomy-card{
+  background:
+    radial-gradient(circle at 55% 60%,rgba(20,184,166,.08),transparent 55%),
+    linear-gradient(160deg,#fffdf8,#f0ece3);
+  border:1px solid var(--line);border-radius:var(--radius);
+  padding:14px;box-shadow:var(--shadow-sm);overflow:hidden;
+}
+.anatomy-card svg{display:block;width:100%;height:auto}
+.hotspot{cursor:pointer;transition:transform .2s ease}
+.hotspot:hover{transform:scale(1.08)}
+.hotspot circle{transition:fill .2s ease,stroke .2s ease}
+.hotspot.active circle{fill:var(--orange);stroke:#fff}
+.hotspot.active text{fill:#fff}
+.anatomy-side{display:flex;flex-direction:column;gap:10px}
+.anatomy-item{
+  display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start;
+  border:1px solid var(--line);border-radius:15px;background:var(--card);
+  padding:14px 15px;text-align:left;transition:border-color .2s,box-shadow .2s,transform .2s;
+}
+.anatomy-item:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm);transform:translateX(2px)}
+.anatomy-item.active{border-color:#f4b69f;background:linear-gradient(90deg,var(--orange-soft),var(--card));box-shadow:0 10px 26px rgba(239,91,42,.09)}
+.anatomy-item .a-num{
+  width:30px;height:30px;border-radius:10px;display:grid;place-items:center;
+  background:var(--paper-2);font-family:var(--mono);font-size:11px;font-weight:800;color:var(--muted);
+}
+.anatomy-item.active .a-num{background:var(--orange);color:#fff}
+.anatomy-item b{display:block;font-size:13.5px;line-height:1.35;margin-bottom:2px}
+.anatomy-item span{display:block;font-size:12px;color:var(--muted);line-height:1.55}
+.big-numbers{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:20px}
+.number-card{
+  background:var(--card);border:1px solid var(--line);border-radius:15px;padding:16px;
+}
+.number-card strong{display:block;font-family:var(--mono);font-size:22px;line-height:1.1;letter-spacing:-.03em}
+.number-card span{display:block;font-size:11px;color:var(--muted);margin-top:5px;line-height:1.45}
+.stack{display:grid;grid-template-columns:1fr 34px 1fr 34px 1fr;gap:0;align-items:stretch;margin-top:8px}
+.stack-box{
+  border:1px solid var(--line);border-radius:16px;background:var(--card);padding:17px;
+  display:flex;flex-direction:column;gap:4px;
+}
+.stack-box .sb-top{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px}
+.stack-box b{font-size:13.5px}
+.stack-box .sb-freq{font-family:var(--mono);font-size:9.5px;color:var(--orange);background:var(--orange-soft);border-radius:999px;padding:3px 7px}
+.stack-box span{font-size:11.5px;color:var(--muted);line-height:1.5}
+.stack-box .sb-val{font-family:var(--mono);font-size:11px;color:var(--ink);margin-top:auto;padding-top:8px}
+.stack-arrow{display:grid;place-items:center;color:var(--line-strong)}
+.stack-arrow svg{width:18px;height:18px}
+.callout .mini-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.callout .mini{padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.6);border:1px solid rgba(210,202,187,.6);font-size:12px;line-height:1.55}
+.callout .mini b{font-family:var(--mono);font-size:12px;color:var(--ink)}
+
+/* ============================================================
+   6. CHAPTER 03 — OBS / ACTION
+   ============================================================ */
+.obs-bar{
+  display:flex;gap:4px;height:64px;margin:8px 0 14px;
+  border-radius:14px;overflow:hidden;border:1px solid var(--line);
+  background:var(--paper-2);padding:4px;
+}
+.obs-seg{
+  position:relative;border:0;border-radius:10px;padding:0;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+  color:#fff;font-family:var(--mono);min-width:0;
+  transition:filter .2s ease,transform .2s ease;
+  overflow:hidden;
+}
+.obs-seg:hover,.obs-seg.active{filter:saturate(1.15) brightness(1.05);transform:translateY(-1px)}
+.obs-seg b{font-size:10px;line-height:1;white-space:nowrap}
+.obs-seg span{font-size:8.5px;opacity:.78;line-height:1;white-space:nowrap}
+.obs-seg.cmd{background:#e2602f}
+.obs-seg.height{background:#d99b1d}
+.obs-seg.angvel{background:#2f6fe0}
+.obs-seg.grav{background:#5b5bd6}
+.obs-seg.joint{background:#0e7c72}
+.obs-seg.jvel{background:#169c8e}
+.obs-seg.aact{background:#7b5ea7}
+.obs-seg.leg{background:#b54a63}
+.obs-detail{
+  border:1px solid var(--line);border-radius:16px;background:var(--card);
+  padding:18px 20px;min-height:112px;box-shadow:var(--shadow-sm);
+}
+.obs-detail .od-top{display:flex;align-items:center;gap:9px;margin-bottom:5px}
+.obs-detail .swatch{width:11px;height:11px;border-radius:3px;flex:0 0 auto}
+.obs-detail h4{margin:0;font-size:14px}
+.obs-detail .od-dim{font-family:var(--mono);font-size:10px;color:var(--muted);margin-left:auto}
+.obs-detail p{margin:0;font-size:13px;color:var(--muted);line-height:1.7}
+.obs-detail p b{color:var(--ink)}
+.legend{display:flex;flex-wrap:wrap;gap:7px;margin-top:10px}
+.legend .lg{display:inline-flex;align-items:center;gap:5px;font-size:10px;color:var(--muted)}
+.legend .lg i{width:8px;height:8px;border-radius:2px;display:inline-block}
+.action-lab{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:24px;box-shadow:var(--shadow-sm);
+}
+.action-lab-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:18px}
+.action-lab-head h3{margin:0 0 3px}
+.action-lab-head p{margin:0;font-size:12.5px;color:var(--muted)}
+.action-groups{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.action-group{border:1px solid var(--line);border-radius:15px;padding:16px;background:var(--paper)}
+.action-group h4{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.action-group h4 .pill{font-size:9.5px;padding:4px 7px}
+.slider-row{display:grid;grid-template-columns:52px 1fr 94px;gap:10px;align-items:center;margin-bottom:11px}
+.slider-row:last-child{margin-bottom:0}
+.slider-row label{font-family:var(--mono);font-size:10px;color:var(--muted)}
+.slider-row output{font-family:var(--mono);font-size:10px;color:var(--ink);text-align:right;white-space:nowrap}
+input[type=range]{
+  -webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:3px;
+  background:linear-gradient(90deg,var(--teal) 0%,var(--line-strong) 50%,var(--orange) 100%);
+  outline:none;margin:0;
+}
+input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:15px;height:15px;border-radius:50%;
+  background:#fff;border:3px solid var(--ink);box-shadow:0 2px 6px rgba(17,24,39,.2);cursor:grab;
+}
+input[type=range]::-moz-range-thumb{
+  width:11px;height:11px;border-radius:50%;background:#fff;border:3px solid var(--ink);cursor:grab;
+}
+.action-summary{
+  display:flex;flex-wrap:wrap;gap:8px;margin-top:18px;padding-top:16px;border-top:1px dashed var(--line-strong);
+}
+.action-summary .as{
+  font-size:11px;color:var(--muted);background:var(--paper);border:1px solid var(--line);
+  border-radius:9px;padding:6px 9px;
+}
+.action-summary .as b{color:var(--ink);font-family:var(--mono)}
+.cmd-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+.cmd-chip{
+  border:1px solid var(--line);background:var(--paper);border-radius:999px;
+  padding:6px 11px;font-size:11.5px;color:var(--muted);transition:background .2s,color .2s,border-color .2s;
+}
+.cmd-chip:hover{background:var(--ink);border-color:var(--ink);color:#fff}
+.term-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.term{
+  border:1px solid var(--line);border-radius:13px;background:var(--card);padding:14px;
+}
+.term b{display:block;font-family:var(--mono);font-size:15px;color:var(--red);line-height:1.2}
+.term span{display:block;font-size:11px;color:var(--muted);line-height:1.45;margin-top:4px}
+
+/* ============================================================
+   7. CHAPTER 04 — REWARD
+   ============================================================ */
+.reward-hero{
+  background:linear-gradient(145deg,#fff9f3,#fff2e8);
+  border:1px solid #f5d6c3;border-radius:var(--radius);
+  padding:26px;box-shadow:var(--shadow-sm);
+}
+.reward-hero .rh-top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.reward-hero h3{margin:0}
+.reward-hero .score{
+  font-family:var(--mono);font-size:28px;font-weight:800;letter-spacing:-.03em;color:var(--orange);
+  white-space:nowrap;
+}
+.reward-hero .formula{margin-top:14px}
+.reward-lab{
+  display:grid;grid-template-columns:1.2fr .8fr;gap:20px;
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:22px;box-shadow:var(--shadow-sm);margin-top:22px;
+}
+.lab-chart-wrap{position:relative;min-height:280px;border-radius:14px;overflow:hidden;background:linear-gradient(180deg,#fffdf8,#f6f2e9);border:1px solid var(--line)}
+.lab-chart-wrap canvas{display:block;width:100%;height:280px}
+.lab-controls{display:flex;flex-direction:column;gap:14px}
+.scenario-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.scenario-tab{
+  border:1px solid var(--line);background:var(--paper);border-radius:10px;
+  padding:8px 6px;font-size:11px;font-weight:700;color:var(--muted);
+  transition:background .2s,color .2s,border-color .2s;
+}
+.scenario-tab:hover{border-color:var(--line-strong);color:var(--ink)}
+.scenario-tab.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.lab-control label{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--muted);margin-bottom:6px}
+.lab-control label b{font-family:var(--mono);font-size:11px;color:var(--ink)}
+.lab-readout{
+  background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:13px 14px;
+  font-size:12px;color:var(--muted);line-height:1.65;
+}
+.lab-readout b{color:var(--ink);font-family:var(--mono)}
+.lab-readout .big{font-family:var(--mono);font-size:20px;color:var(--orange);font-weight:800;display:block;line-height:1.2;margin-bottom:2px}
+.reward-table{width:100%;border-collapse:separate;border-spacing:0;margin-top:18px;font-size:12.5px}
+.reward-table th{
+  text-align:left;padding:10px 12px;background:#f0ece3;color:var(--muted);
+  font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;font-weight:700;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);
+}
+.reward-table th:first-child{border-radius:10px 0 0 0}
+.reward-table th:last-child{border-radius:0 10px 0 0}
+.reward-table td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top;background:var(--card)}
+.reward-table tr:last-child td:first-child{border-radius:0 0 0 10px}
+.reward-table tr:last-child td:last-child{border-radius:0 0 10px 0}
+.reward-table td b{font-family:var(--mono);font-size:11.5px}
+.reward-table .rw{font-family:var(--mono);color:var(--orange);font-weight:700;white-space:nowrap}
+.reward-table .neg{color:var(--red)}
+.reward-table .why{color:var(--muted);font-size:11.5px;line-height:1.55}
+.table-wrap{overflow-x:auto;border-radius:12px}
+details.full-reward{border:1px solid var(--line);border-radius:14px;background:var(--card);margin-top:16px}
+details.full-reward summary{cursor:pointer;padding:15px 18px;font-weight:750;font-size:13px;list-style:none;display:flex;align-items:center;gap:8px}
+details.full-reward summary::-webkit-details-marker{display:none}
+details.full-reward summary::before{content:"+";display:inline-grid;place-items:center;width:18px;height:18px;border-radius:5px;background:var(--orange-soft);color:var(--orange);font-family:var(--mono);font-size:12px;font-weight:800}
+details.full-reward[open] summary::before{content:"−"}
+details.full-reward .fr-body{padding:0 18px 18px}
+details.full-reward .fr-body .formula{margin-top:0}
+.conflict{
+  display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px;
+}
+.conflict-card{
+  border:1px solid var(--line);border-radius:14px;padding:16px;background:var(--card);
+  position:relative;overflow:hidden;
+}
+.conflict-card::after{
+  content:"";position:absolute;right:-22px;bottom:-22px;width:70px;height:70px;border-radius:50%;
+  background:radial-gradient(circle,rgba(239,91,42,.12),transparent 68%);
+}
+.conflict-card b{display:block;font-size:13.5px;margin-bottom:4px}
+.conflict-card span{display:block;font-size:11.5px;color:var(--muted);line-height:1.6}
+.conflict-card em{display:block;font-style:normal;font-family:var(--mono);font-size:10px;color:var(--orange);margin-top:8px}
+
+/* ============================================================
+   8. CHAPTER 05 — PPO
+   ============================================================ */
+.ppo-map{
+  display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:stretch;margin-top:4px;
+}
+.net-card{
+  background:linear-gradient(160deg,#fffdf8,#f2eee5);border:1px solid var(--line);
+  border-radius:var(--radius);padding:22px;box-shadow:var(--shadow-sm);
+}
+.net-card .nc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
+.net-card .nc-head b{font-size:14px}
+.net-diagram{display:flex;align-items:center;gap:6px;justify-content:center;margin:18px 0 8px;flex-wrap:wrap}
+.net-layer{
+  min-width:42px;padding:9px 5px;border-radius:9px;background:#fff;border:1px solid var(--line-strong);
+  text-align:center;font-family:var(--mono);font-size:9.5px;line-height:1.25;color:var(--muted);
+}
+.net-layer.input{background:var(--orange-soft);border-color:#f3c4ae;color:#9a3c19}
+.net-layer.output{background:var(--teal-soft);border-color:#b8e2d9;color:#0b635b}
+.net-layer b{display:block;font-size:11px;color:var(--ink)}
+.net-arrow{color:var(--line-strong);font-family:var(--mono);font-size:12px}
+.net-note{font-size:11.5px;color:var(--muted);line-height:1.6;margin:0}
+.pipeline{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:18px}
+.pipe-step{
+  position:relative;background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:16px 13px;min-height:142px;
+}
+.pipe-step .ps-num{
+  width:24px;height:24px;border-radius:50%;display:grid;place-items:center;
+  background:var(--ink);color:#fff;font-family:var(--mono);font-size:10px;font-weight:800;margin-bottom:9px;
+}
+.pipe-step b{display:block;font-size:12.5px;line-height:1.35;margin-bottom:5px}
+.pipe-step span{display:block;font-size:10.5px;line-height:1.55;color:var(--muted)}
+.pipe-step em{display:block;font-style:normal;font-family:var(--mono);font-size:9.5px;color:var(--orange);margin-top:7px}
+.clip-lab{
+  display:grid;grid-template-columns:1.15fr .85fr;gap:20px;
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:22px;box-shadow:var(--shadow-sm);margin-top:22px;
+}
+.clip-chart-wrap{position:relative;border-radius:14px;overflow:hidden;background:linear-gradient(180deg,#fffdf8,#f6f2e9);border:1px solid var(--line)}
+.clip-chart-wrap canvas{display:block;width:100%;height:270px}
+.clip-controls{display:flex;flex-direction:column;gap:14px}
+.toggle-group{display:flex;gap:6px}
+.toggle-btn{
+  flex:1;border:1px solid var(--line);background:var(--paper);border-radius:10px;
+  padding:8px;font-size:11px;font-weight:700;color:var(--muted);transition:background .2s,color .2s,border-color .2s;
+}
+.toggle-btn.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.clip-readout{
+  background:#0f172a;color:#cbd5e1;border-radius:12px;padding:14px;font-family:var(--mono);font-size:11px;line-height:1.8;
+  border:1px solid #23314a;
+}
+.clip-readout .hl{color:#fdba74}
+.clip-readout .hl2{color:#5eead4}
+.clip-readout .bad{color:#fca5a5}
+.ppo-warning{
+  display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:start;
+  background:var(--yellow-soft);border:1px solid #eedb9b;border-radius:14px;padding:16px 18px;margin-top:18px;
+}
+.ppo-warning .pw-icon{font-size:20px;line-height:1.2}
+.ppo-warning p{margin:0;font-size:12.5px;color:#6b5200;line-height:1.65}
+.ppo-warning b{color:#4c3a00}
+
+/* ============================================================
+   9. CHAPTER 06 — ITERATION / LOGS
+   ============================================================ */
+.iteration-player{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:22px;box-shadow:var(--shadow);margin-top:4px;
+}
+.player-top{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+.player-top h3{margin:0;font-size:16px}
+.player-controls{display:flex;align-items:center;gap:8px}
+.play-btn{
+  display:inline-flex;align-items:center;gap:7px;
+  background:var(--orange);color:#fff;border:0;border-radius:999px;
+  padding:8px 14px;font-size:11.5px;font-weight:750;
+  box-shadow:0 8px 18px rgba(239,91,42,.22);
+}
+.play-btn:hover{background:#e64e1f}
+.play-btn svg{width:13px;height:13px}
+.player-progress{flex:1;height:4px;border-radius:2px;background:var(--line);overflow:hidden;margin-left:6px}
+.player-progress i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--orange),var(--teal-2));transition:width .4s ease}
+.player-steps{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-bottom:16px}
+.player-step{
+  border:1px solid var(--line);background:var(--paper);border-radius:11px;
+  padding:9px 6px;text-align:center;font-size:10px;line-height:1.3;color:var(--muted);
+  transition:background .2s,color .2s,border-color .2s,transform .2s;
+}
+.player-step .psn{display:block;font-family:var(--mono);font-size:8px;color:var(--muted-2);margin-bottom:3px}
+.player-step:hover{border-color:var(--line-strong);color:var(--ink)}
+.player-step.active{background:var(--ink);border-color:var(--ink);color:#fff;transform:translateY(-2px)}
+.player-step.active .psn{color:#fdba74}
+.player-detail{
+  border-top:1px dashed var(--line-strong);padding-top:16px;
+  display:grid;grid-template-columns:1fr auto;gap:18px;align-items:start;min-height:92px;
+}
+.player-detail h4{margin:0 0 4px;font-size:16px}
+.player-detail p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.7}
+.player-detail .pd-time{
+  font-family:var(--mono);font-size:11px;color:var(--orange);background:var(--orange-soft);
+  border:1px solid #f6d0bd;border-radius:10px;padding:9px 11px;white-space:nowrap;
+}
+.chart-card{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:22px;box-shadow:var(--shadow-sm);margin-top:22px;
+}
+.chart-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px}
+.chart-head h3{margin:0 0 3px;font-size:16px}
+.chart-head p{margin:0;font-size:11.5px;color:var(--muted)}
+.chart-tabs{display:flex;flex-wrap:wrap;gap:5px}
+.chart-tab{
+  border:1px solid var(--line);background:var(--paper);border-radius:999px;
+  padding:6px 10px;font-size:10.5px;font-weight:700;color:var(--muted);
+  transition:background .2s,color .2s,border-color .2s;
+}
+.chart-tab.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.chart-wrap{position:relative;border-radius:13px;overflow:visible;background:linear-gradient(180deg,#fffdf8,#f6f2e9);border:1px solid var(--line)}
+.chart-wrap canvas{display:block;width:100%;height:320px}
+.chart-tooltip{
+  position:absolute;pointer-events:none;z-index:3;opacity:0;
+  transform:translate(-50%,-110%);
+  background:rgba(15,23,42,.94);color:#e2e8f0;border:1px solid #334155;
+  border-radius:9px;padding:7px 9px;font-family:var(--mono);font-size:10px;line-height:1.55;
+  white-space:nowrap;transition:opacity .12s ease;
+}
+.chart-tooltip b{color:#fdba74}
+.chart-note{display:flex;align-items:flex-start;gap:8px;margin-top:10px;font-size:11px;color:var(--muted);line-height:1.6}
+.chart-note .dot{width:7px;height:7px;border-radius:50%;background:var(--orange);margin-top:6px;flex:0 0 auto}
+.log-card{
+  background:#0b1220;border:1px solid #23314a;border-radius:var(--radius);
+  padding:22px;color:#dbe7f7;box-shadow:0 22px 60px rgba(11,18,32,.18);
+}
+.log-card .lc-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
+.log-card .lc-head b{font-size:12px;letter-spacing:.08em;color:#94a3b8;font-family:var(--mono)}
+.log-card .lc-dots{display:flex;gap:5px}
+.log-card .lc-dots i{width:7px;height:7px;border-radius:50%;background:#334155}
+.logline{
+  font-family:var(--mono);font-size:12px;line-height:1.9;white-space:pre-wrap;
+  background:#0f172a;border:1px solid #1e2c44;border-radius:12px;padding:14px 16px;overflow-x:auto;
+}
+.tok-it{color:#fdba74;font-weight:700}
+.tok-fps{color:#93c5fd}
+.tok-rew{color:#5eead4}
+.tok-len{color:#c4b5fd}
+.tok-vloss{color:#fca5a5}
+.tok-ent{color:#fde68a}
+.log-fields{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:14px}
+.log-field{
+  border:1px solid #1e2c44;background:rgba(30,44,68,.35);border-radius:10px;padding:10px 12px;
+}
+.log-field b{display:block;font-family:var(--mono);font-size:10px;margin-bottom:3px}
+.log-field span{display:block;font-size:10.5px;color:#94a3b8;line-height:1.5}
+.log-field.it b{color:#fdba74}.log-field.fps b{color:#93c5fd}.log-field.rew b{color:#5eead4}
+.log-field.len b{color:#c4b5fd}.log-field.vloss b{color:#fca5a5}.log-field.ent b{color:#fde68a}
+.verdict{
+  display:grid;grid-template-columns:auto 1fr;gap:12px;align-items:start;
+  margin-top:16px;padding:14px 16px;border-radius:12px;
+  background:rgba(20,184,166,.09);border:1px solid rgba(20,184,166,.2);
+}
+.verdict .v-ico{font-size:18px;line-height:1.3}
+.verdict p{margin:0;font-size:12px;line-height:1.65;color:#a7f3d0}
+.verdict b{color:#f0fdfa}
+.illusion{
+  display:grid;grid-template-columns:1.1fr .9fr;gap:18px;align-items:center;
+  background:linear-gradient(145deg,#fff8f2,#ffefe4);border:1px solid #f5d1bd;
+  border-radius:var(--radius);padding:24px;margin-top:20px;
+}
+.illusion .big-stat{display:flex;flex-wrap:wrap;gap:22px;margin:12px 0}
+.illusion .bs b{display:block;font-family:var(--mono);font-size:26px;line-height:1.1;color:var(--orange);letter-spacing:-.03em}
+.illusion .bs span{display:block;font-size:10.5px;color:var(--muted);margin-top:3px}
+.illusion p{font-size:12.5px;color:var(--muted);line-height:1.7;margin:0}
+.illusion .vs{
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  font-family:var(--mono);font-size:28px;color:#c9b9a9;
+}
+.illusion .mini-bars{display:flex;flex-direction:column;gap:10px}
+.mini-bar label{display:flex;justify-content:space-between;font-size:10.5px;color:var(--muted);margin-bottom:4px}
+.mini-bar label b{font-family:var(--mono);color:var(--ink)}
+.mini-bar .track{height:8px;border-radius:4px;background:#eadfd3;overflow:hidden}
+.mini-bar .fill{height:100%;border-radius:4px;background:linear-gradient(90deg,var(--orange),#f7a072)}
+
+/* ============================================================
+   10. CHAPTER 07 — VERSION EXPLORER
+   ============================================================ */
+.version-explorer{
+  background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+  padding:22px;box-shadow:var(--shadow);margin-top:4px;
+}
+.version-tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;scrollbar-width:thin}
+.version-tab{
+  flex:0 0 auto;border:1px solid var(--line);background:var(--paper);border-radius:999px;
+  padding:7px 11px;font-family:var(--mono);font-size:10.5px;font-weight:700;color:var(--muted);
+  transition:background .2s,color .2s,border-color .2s;
+}
+.version-tab:hover{border-color:var(--line-strong);color:var(--ink)}
+.version-tab.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.version-panel{
+  display:grid;grid-template-columns:.92fr 1.08fr;gap:22px;
+  border-top:1px dashed var(--line-strong);margin-top:10px;padding-top:20px;min-height:230px;
+}
+.version-meta .tag{margin-bottom:10px}
+.version-meta h3{margin:0 0 6px;font-size:26px;letter-spacing:-.02em}
+.version-meta .vm-sub{font-size:13px;color:var(--muted);line-height:1.7;margin:0}
+.metric-chips{display:flex;flex-wrap:wrap;gap:7px;margin-top:16px}
+.metric-chip{
+  border:1px solid var(--line);background:var(--paper);border-radius:9px;
+  padding:6px 9px;font-family:var(--mono);font-size:10px;color:var(--ink);
+}
+.version-story{display:flex;flex-direction:column;gap:12px}
+.story-block{border-left:2px solid var(--line-strong);padding-left:14px}
+.story-block b{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:.12em;color:var(--orange);margin-bottom:3px;text-transform:uppercase}
+.story-block p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.7}
+.story-block p strong{color:var(--ink)}
+.version-note{font-size:10.5px;color:var(--muted-2);margin-top:12px;line-height:1.6}
+.philosophy{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px}
+.philosophy-card{border-radius:16px;padding:20px;border:1px solid var(--line);background:var(--card)}
+.philosophy-card.pose{background:linear-gradient(160deg,#eef8f5,#f8fdfb);border-color:#c7e7df}
+.philosophy-card.speed{background:linear-gradient(160deg,#fff5ed,#fffaf6);border-color:#f2d2bd}
+.philosophy-card .p-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.philosophy-card h4{margin:0;font-size:16px}
+.philosophy-card p{margin:0 0 12px;font-size:12px;color:var(--muted);line-height:1.65}
+.philosophy-card ul{margin:0;padding-left:17px;font-size:11.5px;color:var(--muted);line-height:1.8}
+.philosophy-card li strong{color:var(--ink)}
+
+/* ============================================================
+   11. CHAPTER 08 — DIAGNOSTICS
+   ============================================================ */
+.diag-list{display:flex;flex-direction:column;gap:10px;margin-top:4px}
+.diag-item{
+  display:grid;grid-template-columns:44px 1fr auto;gap:14px;align-items:start;
+  background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;
+  transition:border-color .2s,box-shadow .2s;
+}
+.diag-item:hover{border-color:var(--line-strong);box-shadow:var(--shadow-sm)}
+.diag-item .d-num{
+  width:36px;height:36px;border-radius:11px;background:var(--paper);display:grid;place-items:center;
+  font-family:var(--mono);font-size:12px;font-weight:800;color:var(--orange);
+}
+.diag-item b{display:block;font-size:13.5px;margin-bottom:2px}
+.diag-item p{margin:0;font-size:11.5px;color:var(--muted);line-height:1.65}
+.diag-item .d-tag{font-family:var(--mono);font-size:9px;color:var(--muted);background:var(--paper);border:1px solid var(--line);border-radius:999px;padding:4px 8px;white-space:nowrap}
+.redflags{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:16px}
+.redflag{border:1px solid #f0ccc4;background:linear-gradient(145deg,#fff8f5,#feedE8);border-radius:13px;padding:14px}
+.redflag b{display:block;font-size:12px;color:var(--red);margin-bottom:3px}
+.redflag span{display:block;font-size:11px;color:#7a4a41;line-height:1.55}
+.case-study{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.case{border:1px solid var(--line);border-radius:14px;background:var(--card);padding:16px}
+.case .c-tag{font-family:var(--mono);font-size:9px;color:var(--orange);letter-spacing:.1em;margin-bottom:6px}
+.case b{display:block;font-size:12.5px;line-height:1.35;margin-bottom:4px}
+.case p{margin:0;font-size:11px;color:var(--muted);line-height:1.6}
+
+/* ============================================================
+   12. CHAPTER 09 — COMMANDS / QUIZ / GLOSSARY
+   ============================================================ */
+.cmd-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:14px;margin-top:4px}
+.cmd-card{
+  background:#0f172a;border:1px solid #23314a;border-radius:16px;padding:16px;
+  position:relative;overflow:hidden;
+}
+.cmd-card .cc-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.cmd-card .cc-head b{font-size:11.5px;color:#e2e8f0}
+.cmd-card .cc-head span{font-family:var(--mono);font-size:9px;color:#64748b;letter-spacing:.08em}
+.copy-btn{
+  border:1px solid #334155;background:#1e293b;color:#cbd5e1;border-radius:7px;
+  padding:4px 8px;font-family:var(--mono);font-size:9px;transition:background .2s,color .2s;
+}
+.copy-btn:hover{background:#334155;color:#fff}
+.cmd-card pre{
+  margin:0;font-family:var(--mono);font-size:10.5px;line-height:1.7;color:#bfdbfe;
+  white-space:pre-wrap;overflow-x:auto;
+}
+.cmd-card pre .c{color:#64748b}
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:16px}
+.note-card{border:1px solid var(--line);border-radius:13px;background:var(--card);padding:14px}
+.note-card b{display:block;font-size:12px;margin-bottom:4px}
+.note-card p{margin:0;font-size:11px;color:var(--muted);line-height:1.6}
+.quiz{margin-top:22px;display:flex;flex-direction:column;gap:14px}
+.quiz-q{border:1px solid var(--line);border-radius:16px;background:var(--card);padding:18px 20px;box-shadow:var(--shadow-sm)}
+.quiz-q .qq-head{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+.quiz-q .qq-num{
+  width:24px;height:24px;border-radius:50%;background:var(--ink);color:#fff;
+  display:grid;place-items:center;font-family:var(--mono);font-size:10px;flex:0 0 auto;
+}
+.quiz-q h4{margin:0;font-size:13.5px;line-height:1.55}
+.quiz-options{display:flex;flex-direction:column;gap:7px}
+.quiz-option{
+  text-align:left;border:1px solid var(--line);background:var(--paper);border-radius:10px;
+  padding:9px 12px;font-size:11.5px;color:var(--ink-2);line-height:1.5;
+  transition:background .18s,border-color .18s,color .18s;
+}
+.quiz-option:hover{border-color:var(--line-strong);background:#fff}
+.quiz-option.correct{background:#e8f8ef;border-color:#9ed9b5;color:#14532d}
+.quiz-option.wrong{background:#fdece8;border-color:#f2bcae;color:#7f1d1d}
+.quiz-option:disabled{cursor:default;opacity:.92}
+.quiz-feedback{
+  margin-top:9px;font-size:11px;line-height:1.6;color:var(--muted);
+  display:none;padding:9px 11px;border-radius:9px;background:var(--paper);
+}
+.quiz-feedback.show{display:block}
+.quiz-feedback b{color:var(--ink)}
+.glossary{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:18px}
+details.gloss{
+  border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden;
+}
+details.gloss summary{
+  cursor:pointer;list-style:none;padding:12px 14px;font-size:12px;font-weight:700;
+  display:flex;align-items:center;justify-content:space-between;gap:8px;
+}
+details.gloss summary::-webkit-details-marker{display:none}
+details.gloss summary::after{content:"+";font-family:var(--mono);color:var(--orange);font-size:14px}
+details.gloss[open] summary::after{content:"−"}
+details.gloss .g-body{padding:0 14px 13px;font-size:11.5px;color:var(--muted);line-height:1.65}
+details.gloss .g-body b{color:var(--ink)}
+.final-quote{
+  margin-top:40px;padding:42px 34px;border-radius:var(--radius);
+  background:
+    radial-gradient(700px 300px at 10% 10%,rgba(20,184,166,.2),transparent 65%),
+    linear-gradient(145deg,#0b1220,#111c30);
+  color:#f8fafc;position:relative;overflow:hidden;
+}
+.final-quote::before{
+  content:"";position:absolute;right:-40px;top:-60px;width:260px;height:260px;border-radius:50%;
+  border:1px solid rgba(20,184,166,.18);box-shadow:0 0 0 50px rgba(20,184,166,.025);
+}
+.final-quote .fq-mark{font-family:Georgia,serif;font-size:70px;line-height:.7;color:#fdba74;opacity:.8}
+.final-quote blockquote{margin:12px 0 0;font-size:clamp(21px,2.8vw,32px);line-height:1.45;letter-spacing:-.02em;font-weight:700;max-width:900px}
+.final-quote blockquote em{font-style:normal;color:#fdba74}
+.final-quote p{margin:16px 0 0;color:#94a3b8;font-size:13px;line-height:1.7;max-width:720px}
+.footer{max-width:var(--max);margin:0 auto;padding:52px 24px 70px;color:var(--muted);font-size:12px}
+.footer-top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:18px;border-top:1px solid var(--line);padding-top:24px}
+.footer-brand{display:flex;align-items:center;gap:10px;font-weight:700;color:var(--ink)}
+.footer-brand .brand-mark{width:28px;height:28px;border-radius:9px}
+.footer-brand .brand-mark svg{width:17px;height:17px}
+.footer-links{display:flex;flex-wrap:wrap;gap:14px}
+.footer-links a{color:var(--muted);text-decoration:none}
+.footer-links a:hover{color:var(--orange)}
+.code-map{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:18px 0}
+.code-map a{
+  display:block;border:1px solid var(--line);background:var(--card);border-radius:9px;
+  padding:9px 11px;font-family:var(--mono);font-size:10px;color:var(--muted);text-decoration:none;
+  transition:border-color .2s,color .2s,background .2s;
+}
+.code-map a:hover{border-color:#f0bda8;background:var(--orange-soft);color:#9a3c19}
+.code-map a b{display:block;color:var(--ink);font-family:var(--sans);font-size:10.5px;font-weight:700;margin-bottom:2px}
+.footer-note{border-top:1px solid var(--line);margin-top:18px;padding-top:16px;font-size:10.5px;line-height:1.7;color:var(--muted-2)}
+
+/* Back to top */
+.to-top{
+  position:fixed;right:22px;bottom:22px;z-index:55;
+  width:42px;height:42px;border-radius:50%;
+  background:var(--ink);color:#fff;border:0;display:grid;place-items:center;
+  box-shadow:0 12px 26px rgba(17,24,39,.25);
+  opacity:0;transform:translateY(10px);pointer-events:none;
+  transition:opacity .25s,transform .25s,background .2s;
+}
+.to-top.show{opacity:1;transform:translateY(0);pointer-events:auto}
+.to-top:hover{background:var(--orange)}
+.to-top svg{width:18px;height:18px}
+
+/* Reveal animation */
+.reveal{opacity:0;transform:translateY(18px);transition:opacity .65s ease,transform .65s ease}
+.reveal.in{opacity:1;transform:translateY(0)}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *,*::before,*::after{animation-duration:.001ms !important;animation-iteration-count:1 !important;transition-duration:.001ms !important}
+  .reveal{opacity:1;transform:none}
+}
+
+/* ============================================================
+   13. RESPONSIVE
+   ============================================================ */
+@media (max-width:1080px){
+  .hero-inner{grid-template-columns:1fr 1fr;gap:36px}
+  .pipeline{grid-template-columns:repeat(3,1fr)}
+  .pipe-step:nth-child(4),.pipe-step:nth-child(5){grid-column:span 1}
+  .player-steps{grid-template-columns:repeat(4,1fr)}
+}
+@media (max-width:900px){
+  .hero-inner{grid-template-columns:1fr;padding-top:58px;padding-bottom:44px}
+  .hero-visual{max-width:640px;margin:8px auto 0}
+  .hero-stats{gap:22px}
+  .loop-wrap,.anatomy-wrap,.ppo-map,.reward-lab,.clip-lab,.illusion{grid-template-columns:1fr}
+  .loop-detail{min-height:auto}
+  .loop-map{min-height:430px}
+  .grid-3,.grid-4{grid-template-columns:1fr 1fr}
+  .version-panel{grid-template-columns:1fr}
+  .player-steps{grid-template-columns:repeat(4,1fr)}
+  .log-fields{grid-template-columns:1fr 1fr}
+  .big-numbers{grid-template-columns:repeat(3,1fr)}
+  .stack{grid-template-columns:1fr;gap:8px}
+  .stack-arrow{height:20px;transform:rotate(90deg)}
+  .pipeline{grid-template-columns:1fr 1fr}
+  .pipe-step:nth-child(5){grid-column:span 2}
+  .cmd-grid{grid-template-columns:1fr}
+  .chart-head,.action-lab-head{flex-direction:column;align-items:flex-start}
+}
+@media (max-width:680px){
+  .nav-inner{padding:10px 16px;gap:12px}
+  .brand-text span{display:none}
+  .nav-links a{font-size:11px;padding:7px 8px}
+  .section{padding:66px 18px}
+  .hero-inner{padding:48px 18px 36px}
+  .hero h1{font-size:clamp(36px,10vw,54px)}
+  .hero-lead{font-size:15.5px}
+  .float-chip{display:none}
+  .sim-card{transform:none}
+  .hero-stats{gap:18px;margin-top:28px}
+  .hero-stat strong{font-size:20px}
+  .grid-2,.grid-3,.grid-4,.compare-grid,.three-line,.conflict,.reward-table,.cmd-grid,.notes,.glossary,.redflags,.case-study{grid-template-columns:1fr}
+  .loop-map{min-height:390px}
+  .loop-node{width:104px;padding:8px}
+  .loop-node[data-loop="policy"]{left:82% !important}
+  .loop-node[data-loop="action"]{left:68% !important}
+  .loop-node[data-loop="physics"]{left:32% !important}
+  .loop-node[data-loop="reward"]{left:18% !important}
+  .loop-node .n-name{font-size:11px}
+  .loop-node .n-sub{font-size:9px}
+  .loop-center{width:124px;height:124px}
+  .loop-center .pi{font-size:24px}
+  .loop-center .ct{font-size:10px}
+  .loop-center .cs{font-size:8px}
+  .detail-title{font-size:22px}
+  .big-numbers{grid-template-columns:1fr 1fr}
+  .obs-bar{height:56px}
+  .obs-seg b{font-size:8.5px}
+  .obs-seg span{display:none}
+  .action-groups{grid-template-columns:1fr}
+  .term-grid{grid-template-columns:1fr}
+  .pipeline{grid-template-columns:1fr}
+  .pipe-step:nth-child(5){grid-column:span 1}
+  .player-steps{grid-template-columns:repeat(2,1fr)}
+  .player-detail{grid-template-columns:1fr}
+  .player-detail .pd-time{justify-self:start}
+  .log-fields{grid-template-columns:1fr}
+  .version-meta h3{font-size:22px}
+  .philosophy{grid-template-columns:1fr}
+  .diag-item{grid-template-columns:36px 1fr}
+  .diag-item .d-tag{display:none}
+  .code-map{grid-template-columns:1fr}
+  .footer-top{flex-direction:column}
+  .final-quote{padding:30px 22px}
+  .three-line .tl{padding:13px}
+}
+</style>
+<noscript><style>.reveal{opacity:1 !important;transform:none !important}</style></noscript>
+</head>
+<body>
+
+<!-- ============================ TOP BAR ============================ -->
+<header class="topbar">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="回到顶部">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <circle cx="7" cy="18" r="3.2" stroke="#5eead4" stroke-width="1.6"/>
+          <circle cx="17" cy="18" r="3.2" stroke="#5eead4" stroke-width="1.6"/>
+          <path d="M7 14.8V9.5c0-2 1.6-3.5 3.5-3.5h3C15.4 6 17 7.5 17 9.5v5.3" stroke="#fdba74" stroke-width="1.6" stroke-linecap="round"/>
+          <path d="M10.5 10.5h3" stroke="#fdba74" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span class="brand-text"><strong>WHEELLEG · RL</strong><span>训练原理课</span></span>
+    </a>
+    <nav class="nav-links" aria-label="章节导航">
+      <a href="#loop">直觉</a>
+      <a href="#robot">机器人</a>
+      <a href="#obs">观测动作</a>
+      <a href="#reward">奖励</a>
+      <a href="#ppo">PPO</a>
+      <a href="#iteration">训练循环</a>
+      <a href="#versions">版本史</a>
+      <a href="#debug">读日志</a>
+      <a href="#practice">动手</a>
+    </nav>
+  </div>
+  <div class="progress-track"><div class="progress-bar" id="progressBar"></div></div>
+</header>
+
+<main id="top">
+
+<!-- ============================ HERO ============================ -->
+<section class="hero">
+  <div class="hero-inner">
+    <div class="hero-copy">
+      <div class="eyebrow">Wheel-Leg Robot · Reinforcement Learning</div>
+      <h1>机器人不是被“教”会走路的，<br><em>它是摔出来的。</em></h1>
+      <p class="hero-lead">
+        <strong style="color:#e2e8f0">这个仓库在做的事：</strong>在 GPU 上并行跑 512 个物理世界，
+        让一个神经网络学会控制一台 37 刚体的轮腿机器人——站稳、前进、转向、保持高度。
+        <br><br>
+        这是一份写给新手的训练原理课。我们把这套真实运行的 PPO 训练，
+        拆成一条你能看懂的因果链：<strong style="color:#e2e8f0">看见什么 → 做什么 → 得到什么评价 → 怎么变强</strong>。
+        不需要微积分，也不需要先懂神经网络。
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#loop">
+          从零开始
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </a>
+        <a class="btn btn-ghost" href="#versions">先看训练结果</a>
+      </div>
+      <div class="hero-stats">
+        <div class="hero-stat"><strong>37</strong><span>刚体 / 全保真模型</span></div>
+        <div class="hero-stat"><strong>30</strong><span>维观测输入</span></div>
+        <div class="hero-stat"><strong>6</strong><span>维策略动作</span></div>
+        <div class="hero-stat"><strong>512</strong><span>个并行仿真环境</span></div>
+        <div class="hero-stat"><strong>50 Hz</strong><span>策略控制频率</span></div>
+      </div>
+    </div>
+    <div class="hero-visual">
+      <div class="float-chip chip-a"><b>o_t · 观测</b><span>30 个数</span></div>
+      <div class="float-chip chip-b"><b>π_θ · 策略</b><span>神经网络</span></div>
+      <div class="float-chip chip-c"><b>a_t · 动作</b><span>6 个目标</span></div>
+      <div class="float-chip chip-d"><b>r_t · 奖励</b><span>1 个数</span></div>
+      <div class="sim-card" aria-label="训练回放视频">
+        <div class="sim-top">
+          <i class="sim-dot live"></i>
+          <span class="sim-label">MJWARP / MUSA · SIM REPLAY</span>
+          <span class="sim-time">50 Hz</span>
+        </div>
+        <div class="sim-video-wrap">
+          <video id="heroVideo" src="../release/full_v37_5bar.mp4" muted loop autoplay playsinline preload="metadata" title="full_v37_model_100 回放：vx 0.35 m/s，yaw 0.3"></video>
+        </div>
+        <div class="sim-caption">
+          <span><strong>full_v37_model_100.pt</strong> · vx 0.35 / yaw 0.3</span>
+          <span class="rec">REPLAY</span>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="scroll-cue">SCROLL TO LEARN</div>
+</section>
+
+<!-- ============================ ROADMAP ============================ -->
+<section class="section reveal" aria-labelledby="roadmapTitle">
+  <div class="section-head" style="max-width:900px">
+    <div class="section-num">START HERE / 学习路线</div>
+    <h2 id="roadmapTitle" style="font-size:clamp(24px,3vw,34px)">你不需要一次看懂所有东西</h2>
+    <p class="lead">
+      第一次接触强化学习，最容易的迷路方式是：一上来就盯着 PPO 公式和奖励权重。
+      先按下面四步走，把“它在干什么”建立起来，细节自然会有位置。
+    </p>
+  </div>
+  <div class="grid-4">
+    <div class="card flat" style="border-top:3px solid var(--orange)">
+      <div class="card-kicker">STEP 01</div>
+      <h3 style="font-size:16px">看懂循环</h3>
+      <p class="muted" style="font-size:12.5px;line-height:1.7;margin:0">观测 → 策略 → 动作 → 奖励。先把这五个角色认清，后面的公式都只是它们的细节。</p>
+      <p style="margin:12px 0 0"><a href="#loop" class="pill orange">从直觉开始 →</a></p>
+    </div>
+    <div class="card flat" style="border-top:3px solid var(--teal)">
+      <div class="card-kicker">STEP 02</div>
+      <h3 style="font-size:16px">看懂接口</h3>
+      <p class="muted" style="font-size:12.5px;line-height:1.7;margin:0">机器人看到什么、能做什么、一回合多长。这三件事决定了 RL 问题的难度。</p>
+      <p style="margin:12px 0 0"><a href="#obs" class="pill teal">观测与动作 →</a></p>
+    </div>
+    <div class="card flat" style="border-top:3px solid var(--blue)">
+      <div class="card-kicker">STEP 03</div>
+      <h3 style="font-size:16px">看懂目标</h3>
+      <p class="muted" style="font-size:12.5px;line-height:1.7;margin:0">奖励不是“分数”，而是任务说明书。你写什么，机器人就优化什么。</p>
+      <p style="margin:12px 0 0"><a href="#reward" class="pill blue">奖励设计 →</a></p>
+    </div>
+    <div class="card flat" style="border-top:3px solid #b54a63">
+      <div class="card-kicker">STEP 04</div>
+      <h3 style="font-size:16px">看懂训练</h3>
+      <p class="muted" style="font-size:12.5px;line-height:1.7;margin:0">PPO 怎么更新、日志怎么读、为什么“最后一次”往往不是最好的。</p>
+      <p style="margin:12px 0 0"><a href="#ppo" class="pill" style="border-color:#e6c3cc;background:#fbebef;color:#8c3850">算法与日志 →</a></p>
+    </div>
+  </div>
+  <div class="callout teal" style="margin-bottom:0">
+    <div class="callout-title">⏱ 时间不够？先读这 3 句</div>
+    <p><strong>1.</strong> 策略网络是一个“看状态、出动作”的函数，PPO 负责把它调得更好。</p>
+    <p><strong>2.</strong> 机器人只优化奖励数字；奖励写偏了，它就会用奇怪的方式“作弊”。</p>
+    <p><strong>3.</strong> 训练日志里的总回报会骗人，最终要看固定指令下的速度、姿态、摔倒和饱和率。</p>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 01 ============================ -->
+<section class="section reveal" id="loop" aria-labelledby="loopTitle">
+  <div class="section-head">
+    <div class="section-num">01 / 先建立直觉</div>
+    <h2 id="loopTitle">强化学习，就是让机器人在试错中找到高分动作</h2>
+    <p class="lead">
+      想象教一个小孩骑自行车。你没法把“平衡”写成一条规则，但可以在他稳住时夸奖，
+      在他摔倒时不给糖。强化学习（RL）做的就是这件事：把“小孩”换成神经网络，
+      把“夸奖”换成一个数字——<strong>奖励</strong>。
+    </p>
+  </div>
+
+  <div class="loop-wrap">
+    <div class="loop-map" aria-label="强化学习循环图">
+      <svg class="loop-ring" viewBox="0 0 100 100" aria-hidden="true">
+        <defs>
+          <linearGradient id="loopGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#ef5b2a"/>
+            <stop offset="1" stop-color="#14b8a6"/>
+          </linearGradient>
+        </defs>
+        <circle class="ring" cx="50" cy="50" r="39"/>
+        <circle class="orbit" cx="50" cy="50" r="39"/>
+      </svg>
+      <button class="loop-node active" style="left:50%;top:13%" data-loop="obs">
+        <span class="n-top"><span class="n-idx">1</span><span class="n-name">观测 o<sub>t</sub></span></span>
+        <span class="n-sub">机器人看到的世界</span>
+      </button>
+      <button class="loop-node" style="left:86%;top:40%" data-loop="policy">
+        <span class="n-top"><span class="n-idx">2</span><span class="n-name">策略 π<sub>θ</sub></span></span>
+        <span class="n-sub">神经网络做决定</span>
+      </button>
+      <button class="loop-node" style="left:72%;top:82%" data-loop="action">
+        <span class="n-top"><span class="n-idx">3</span><span class="n-name">动作 a<sub>t</sub></span></span>
+        <span class="n-sub">6 个控制目标</span>
+      </button>
+      <button class="loop-node" style="left:28%;top:82%" data-loop="physics">
+        <span class="n-top"><span class="n-idx">4</span><span class="n-name">物理世界</span></span>
+        <span class="n-sub">MuJoCo Warp 推进一步</span>
+      </button>
+      <button class="loop-node" style="left:14%;top:40%" data-loop="reward">
+        <span class="n-top"><span class="n-idx">5</span><span class="n-name">奖励 r<sub>t</sub></span></span>
+        <span class="n-sub">这一步做得好不好</span>
+      </button>
+      <div class="loop-center">
+        <div class="pi">π<sub>θ</sub></div>
+        <div class="ct">目标：最大化未来奖励</div>
+        <div class="cs">不是“预测正确答案”，<br>而是“让长期总分最高”</div>
+      </div>
+    </div>
+
+    <div class="loop-detail" id="loopDetail">
+      <div class="detail-eyebrow"><span class="dot"></span><span id="loopEyebrow">Step 1 / Observation</span></div>
+      <h3 class="detail-title" id="loopTitleSmall">观测：它现在看到了什么？</h3>
+      <p class="detail-body" id="loopBody">
+        机器人每个控制周期会收到 <strong>30 个数字</strong>：速度指令、目标高度、机身角速度、
+        重力方向、关节角度、关节速度、上一帧动作、腿摆角误差。
+        你可以把它想成“仪表盘 + 本体感觉”。它不知道“什么是走路”，只知道这些数字现在长什么样。
+      </p>
+      <div class="detail-facts" id="loopFacts">
+        <span class="fact"><b>30</b> 维观测</span>
+        <span class="fact"><b>50 Hz</b> 更新一次</span>
+        <span class="fact">包含指令与本体感觉</span>
+      </div>
+      <div class="detail-progress" id="loopDots" aria-hidden="true"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+    </div>
+  </div>
+
+  <div class="compare-grid">
+    <div class="compare-card supervised">
+      <div class="compare-head">📚 监督学习：有标准答案</div>
+      <ul>
+        <li>给模型“图片 + 标签”，让它学会映射。</li>
+        <li>每个样本都有正确输出，可以直接算误差。</li>
+        <li>目标是把训练集上的误差降下来。</li>
+        <li>本项目里的 BC（行为克隆）就是这种：模仿 LQR 老师。</li>
+      </ul>
+    </div>
+    <div class="compare-card rl">
+      <div class="compare-head">🎮 强化学习：只有评价，没有答案</div>
+      <ul>
+        <li>没人告诉它“这一刻该出什么动作”。</li>
+        <li>它做一个动作，世界进入下一状态，只得到一个奖励。</li>
+        <li>目标不是单步最优，而是<strong>长期累计奖励最大</strong>。</li>
+        <li>所以它会探索、会犯错，也会找到你没预料到的“捷径”。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="three-line">
+    <div class="tl"><b>一个回合</b><span>20 秒，1000 个控制步。每步策略出一次动作，物理引擎内部再跑 4 个 5 ms 的小步。</span></div>
+    <div class="tl"><b>一次迭代</b><span>512 个环境各跑 24 步，收集 12,288 条经验，然后更新一次策略。</span></div>
+    <div class="tl"><b>一次实验</b><span>通常 300–500 次迭代。真正重要的不是“跑了多久”，而是“有没有选对 checkpoint”。</span></div>
+  </div>
+
+  <div class="callout">
+    <div class="callout-title">把 RL 想成“训练一只宠物”</div>
+    <p>你不能替它做动作，只能改变奖励。它做对了，你给分；做错了，你扣分。它会在成千上万次尝试中，自己找出“怎样做分更高”。这也是为什么奖励设计比网络结构更经常决定成败。</p>
+  </div>
+
+  <div class="callout blue">
+    <div class="callout-title">30 秒补课：神经网络到底是什么？</div>
+    <p>把它想成一个<strong>有很多旋钮的函数</strong>：输入 30 个数字，经过几层“加权求和 + 非线性”，输出 6 个数字。训练就是根据奖励，微调这些旋钮。所谓 512-256-128，只是每层旋钮的数量和连接方式，不是什么神秘结构。</p>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 02 ============================ -->
+<section class="section reveal" id="robot" aria-labelledby="robotTitle">
+  <div class="section-head">
+    <div class="section-num">02 / 认识主角</div>
+    <h2 id="robotTitle">它是一台会站立的轮腿机器人，不是普通小车</h2>
+    <p class="lead">
+      轮子负责前后，腿负责高度和姿态。它更像一个“会骑独轮车的人”：轮子在下面滚，
+      腿在中间伸缩，身体要保持竖直。这个项目用的是<strong>全保真 37 刚体模型</strong>，
+      不是把腿简化成两根棍子。
+    </p>
+  </div>
+
+  <div class="anatomy-wrap">
+    <div class="anatomy-card">
+      <svg viewBox="0 0 640 520" role="img" aria-label="轮腿机器人结构示意图：机身、五连杆腿、轮子、气弹簧和云台">
+        <defs>
+          <linearGradient id="bodyGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#e8eef8"/>
+            <stop offset="1" stop-color="#b8c7de"/>
+          </linearGradient>
+          <linearGradient id="legGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#f7a35c"/>
+            <stop offset="1" stop-color="#d97706"/>
+          </linearGradient>
+          <linearGradient id="wheelGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#334155"/>
+            <stop offset="1" stop-color="#0f172a"/>
+          </linearGradient>
+          <radialGradient id="groundGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0" stop-color="#0e7c72" stop-opacity=".18"/>
+            <stop offset="1" stop-color="#0e7c72" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="softShadow" x="-30%" y="-30%" width="160%" height="160%">
+            <feDropShadow dx="0" dy="8" stdDeviation="8" flood-color="#1f2937" flood-opacity=".14"/>
+          </filter>
+        </defs>
+
+        <!-- backdrop -->
+        <circle cx="320" cy="300" r="230" fill="url(#groundGlow)"/>
+        <g opacity=".28" stroke="#c9c1b2" stroke-width="1">
+          <circle cx="320" cy="300" r="196" fill="none" stroke-dasharray="2 7"/>
+          <circle cx="320" cy="300" r="228" fill="none" stroke-dasharray="2 10"/>
+          <path d="M80 300h480M320 84v432" stroke-dasharray="3 10"/>
+        </g>
+        <ellipse cx="320" cy="438" rx="160" ry="20" fill="#1f2937" opacity=".1"/>
+        <ellipse cx="320" cy="438" rx="110" ry="12" fill="#1f2937" opacity=".08"/>
+
+        <!-- rear leg (behind body) -->
+        <g filter="url(#softShadow)" opacity=".85">
+          <path d="M282 268 L245 330 L262 380" fill="none" stroke="#b45309" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M282 268 L324 322 L262 380" fill="none" stroke="#f59e0b" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M324 322 L262 380" fill="none" stroke="#78350f" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="282" cy="268" r="10" fill="#fffdf8" stroke="#b45309" stroke-width="4"/>
+          <circle cx="245" cy="330" r="7" fill="#fffdf8" stroke="#b45309" stroke-width="3"/>
+          <circle cx="324" cy="322" r="7" fill="#fffdf8" stroke="#b45309" stroke-width="3"/>
+        </g>
+
+        <!-- front leg -->
+        <g filter="url(#softShadow)">
+          <path d="M372 268 L408 330 L390 380" fill="none" stroke="#d97706" stroke-width="13" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M372 268 L332 322 L390 380" fill="none" stroke="url(#legGrad)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M332 322 L390 380" fill="none" stroke="#92400e" stroke-width="5" stroke-linecap="round"/>
+          <circle cx="372" cy="268" r="10" fill="#fffdf8" stroke="#b45309" stroke-width="4"/>
+          <circle cx="408" cy="330" r="7" fill="#fffdf8" stroke="#b45309" stroke-width="3"/>
+          <circle cx="332" cy="322" r="7" fill="#fffdf8" stroke="#b45309" stroke-width="3"/>
+        </g>
+
+        <!-- gas spring -->
+        <g>
+          <path d="M303 252 L311 270 L299 284 L313 300 L301 316 L311 332" fill="none" stroke="#dc2626" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="298" y="242" width="12" height="14" rx="4" fill="#991b1b"/>
+          <rect x="305" y="326" width="12" height="12" rx="4" fill="#991b1b"/>
+        </g>
+
+        <!-- body -->
+        <g filter="url(#softShadow)">
+          <rect x="252" y="184" width="136" height="86" rx="20" fill="url(#bodyGrad)" stroke="#94a3b8" stroke-width="2"/>
+          <rect x="266" y="198" width="62" height="38" rx="8" fill="#fffdf8" opacity=".68" stroke="#cbd5e1"/>
+          <rect x="338" y="198" width="34" height="58" rx="7" fill="#0e7c72" opacity=".86"/>
+          <path d="M276 208h40M276 217h28M276 226h34" stroke="#94a3b8" stroke-width="3" stroke-linecap="round" opacity=".65"/>
+          <circle cx="355" cy="227" r="5" fill="#5eead4"/>
+          <rect x="268" y="248" width="102" height="10" rx="5" fill="#94a3b8" opacity=".48"/>
+        </g>
+
+        <!-- gimbal -->
+        <g filter="url(#softShadow)">
+          <rect x="306" y="166" width="28" height="22" rx="5" fill="#64748b"/>
+          <rect x="316" y="148" width="8" height="22" rx="3" fill="#475569"/>
+          <rect x="296" y="124" width="48" height="28" rx="8" fill="#e2e8f0" stroke="#94a3b8" stroke-width="2"/>
+          <circle cx="320" cy="138" r="8" fill="#0f172a"/>
+          <circle cx="320" cy="138" r="3.5" fill="#5eead4"/>
+          <path d="M296 132h-9M344 132h9" stroke="#94a3b8" stroke-width="2" stroke-linecap="round"/>
+        </g>
+
+        <!-- wheels -->
+        <g filter="url(#softShadow)">
+          <circle cx="262" cy="380" r="44" fill="url(#wheelGrad)" stroke="#0f172a" stroke-width="4"/>
+          <circle cx="262" cy="380" r="31" fill="none" stroke="#14b8a6" stroke-width="3" opacity=".9"/>
+          <circle cx="262" cy="380" r="9" fill="#e2e8f0"/>
+          <g stroke="#5eead4" stroke-width="2.4" opacity=".75">
+            <path d="M262 349v14M262 397v14M231 380h14M279 380h14"/>
+          </g>
+
+          <circle cx="390" cy="380" r="44" fill="url(#wheelGrad)" stroke="#0f172a" stroke-width="4"/>
+          <circle cx="390" cy="380" r="31" fill="none" stroke="#14b8a6" stroke-width="3" opacity=".9"/>
+          <circle cx="390" cy="380" r="9" fill="#e2e8f0"/>
+          <g stroke="#5eead4" stroke-width="2.4" opacity=".75">
+            <path d="M390 349v14M390 397v14M359 380h14M407 380h14"/>
+          </g>
+        </g>
+
+        <!-- angle markers -->
+        <path d="M262 438h128" stroke="#c9c1b2" stroke-width="1.5" stroke-dasharray="4 5"/>
+        <text x="326" y="456" text-anchor="middle" font-family="ui-monospace,monospace" font-size="10" fill="#8a94a6">轴距示意 · 不是真实比例</text>
+
+        <!-- hotspot 1 body -->
+        <g class="hotspot active" data-anatomy="body" tabindex="0" role="button" aria-label="机身与电池">
+          <circle cx="288" cy="204" r="15" fill="#ef5b2a" stroke="#fff" stroke-width="3"/>
+          <text x="288" y="208" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" font-weight="700" fill="#fff">1</text>
+        </g>
+        <!-- hotspot 2 leg -->
+        <g class="hotspot" data-anatomy="leg" tabindex="0" role="button" aria-label="五连杆腿">
+          <circle cx="239" cy="332" r="15" fill="#fffdf8" stroke="#ef5b2a" stroke-width="2.5"/>
+          <text x="239" y="336" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" font-weight="700" fill="#ef5b2a">2</text>
+        </g>
+        <!-- hotspot 3 wheel -->
+        <g class="hotspot" data-anatomy="wheel" tabindex="0" role="button" aria-label="轮子">
+          <circle cx="262" cy="380" r="17" fill="#fffdf8" stroke="#0e7c72" stroke-width="2.5"/>
+          <text x="262" y="384" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" font-weight="700" fill="#0e7c72">3</text>
+        </g>
+        <!-- hotspot 4 spring -->
+        <g class="hotspot" data-anatomy="spring" tabindex="0" role="button" aria-label="气弹簧">
+          <circle cx="311" cy="284" r="15" fill="#fffdf8" stroke="#dc2626" stroke-width="2.5"/>
+          <text x="311" y="288" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" font-weight="700" fill="#dc2626">4</text>
+        </g>
+        <!-- hotspot 5 gimbal -->
+        <g class="hotspot" data-anatomy="gimbal" tabindex="0" role="button" aria-label="云台">
+          <circle cx="343" cy="138" r="15" fill="#fffdf8" stroke="#475569" stroke-width="2.5"/>
+          <text x="343" y="142" text-anchor="middle" font-family="ui-monospace,monospace" font-size="11" font-weight="700" fill="#475569">5</text>
+        </g>
+
+        <!-- callout labels -->
+        <g font-family="-apple-system,BlinkMacSystemFont,Segoe UI,sans-serif" font-size="11" fill="#5f6b7c">
+          <text x="420" y="222">23.30 kg 整机</text>
+          <text x="420" y="238" fill="#8a94a6" font-size="10">不含轮子力矩余量</text>
+          <text x="430" y="368">R = 60 mm</text>
+          <text x="430" y="384" fill="#8a94a6" font-size="10">两个驱动轮</text>
+        </g>
+      </svg>
+    </div>
+
+    <div class="anatomy-side" id="anatomySide">
+      <button class="anatomy-item active" data-anatomy="body" type="button">
+        <span class="a-num">1</span>
+        <span><b>机身 + 电池 + 计算单元</b><span>整车约 23.30 kg。重心位置很关键：高站姿时重心在轮轴后方约 1.18 cm，起步要稍微前倾。</span></span>
+      </button>
+      <button class="anatomy-item" data-anatomy="leg" type="button">
+        <span class="a-num">2</span>
+        <span><b>五连杆腿 ×2</b><span>不是简单的“一根棍子”。左右各一套闭链机构，全模型有 6 个球铰闭链约束；策略控制 4 个主动腿关节。</span></span>
+      </button>
+      <button class="anatomy-item" data-anatomy="wheel" type="button">
+        <span class="a-num">3</span>
+        <span><b>驱动轮 ×2</b><span>半径 60 mm。轮子负责前后和转向；轮速目标不是力矩，真正的轮力矩由 PD 计算并限幅。</span></span>
+      </button>
+      <button class="anatomy-item" data-anatomy="spring" type="button">
+        <span class="a-num">4</span>
+        <span><b>气弹簧（等效 15 N·m）</b><span>接在 rear2 被动关节上，帮腿分担体重。v21 加上它之后，20 N·m 才撑得起 0.23 m 高站姿。</span></span>
+      </button>
+      <button class="anatomy-item" data-anatomy="gimbal" type="button">
+        <span class="a-num">5</span>
+        <span><b>云台 ×2（不归策略管）</b><span>yaw / pitch 两个关节由环境里的简单 P/D 控制器稳定，不在 6 维策略动作里。训练时它只是一个“会自己保持”的负载。</span></span>
+      </button>
+    </div>
+  </div>
+
+  <div class="big-numbers">
+    <div class="number-card"><strong>37</strong><span>刚体数量</span></div>
+    <div class="number-card"><strong>43 / 42</strong><span>qpos 维度 / 自由度</span></div>
+    <div class="number-card"><strong>6</strong><span>球铰闭链约束</span></div>
+    <div class="number-card"><strong>8</strong><span>执行器（策略只用 6 个）</span></div>
+    <div class="number-card"><strong>20</strong><span>五连杆碰撞网格</span></div>
+    <div class="number-card"><strong>23.30 kg</strong><span>整机质量</span></div>
+  </div>
+
+  <div style="margin-top:34px">
+    <h3>控制链条：策略只负责“目标”，PD 才负责“力矩”</h3>
+    <p class="lead" style="font-size:15px;margin-bottom:14px">
+      这是新手最容易误解的一点：网络输出的 6 个数<strong>不是力矩</strong>。
+      它们先变成关节目标 / 轮速目标，再经过 PD 控制器变成力矩，最后才进入物理引擎。
+    </p>
+    <div class="stack">
+      <div class="stack-box">
+        <div class="sb-top"><b>策略网络 π</b><span class="sb-freq">50 Hz</span></div>
+        <span>输入 30 维观测，输出 6 维动作。</span>
+        <span class="sb-val">4 个腿目标 + 2 个轮速目标</span>
+      </div>
+      <div class="stack-arrow" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 12h16M14 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="stack-box">
+        <div class="sb-top"><b>PD 伺服</b><span class="sb-freq">50 Hz</span></div>
+        <span>腿：kp=60，kd=2；轮：kd=0.2。</span>
+        <span class="sb-val">腿 ±20 N·m · 轮 ±5.6 N·m</span>
+      </div>
+      <div class="stack-arrow" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none"><path d="M4 12h16M14 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="stack-box">
+        <div class="sb-top"><b>MuJoCo Warp 物理</b><span class="sb-freq">200 Hz</span></div>
+        <span>每个动作内部跑 4 个 5 ms 物理步，再返回新观测。</span>
+        <span class="sb-val">MUSA GPU · 512 世界并行</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-title">⚠️ “动作范围”和“力矩上限”是两回事</div>
+    <p>动作可以理解成“我想让关节去哪 / 轮子转多快”，力矩是 PD 为了让实际状态追上目标而施加的力。即使动作很大，力矩也会被 <b>±20 N·m</b>（腿）和 <b>±5.6 N·m</b>（轮）硬性截断。很多“策略怎么学都不会”的问题，其实是物理上根本做不到。</p>
+    <div class="mini-grid">
+      <div class="mini"><b>20 N·m</b> 约等于在 0.2 m 力臂上提 100 N；两条腿合计约 200 N。</div>
+      <div class="mini"><b>23.3 kg</b> 约 228 N 重力。忽略气弹簧时，光站住就要用掉大部分力矩。</div>
+    </div>
+  </div>
+
+  <div class="callout teal">
+    <div class="callout-title">为什么用“全保真”模型，而不是简化模型？</div>
+    <p>简化模型把腿当成一根带滑移的刚性摆杆，训练快，但学不到五连杆的真实约束和碰撞。全保真模型有 37 个刚体、43 个 qpos、6 个闭链约束，动作和实机更接近。代价是每步更慢——所以项目先在简化模型上验证，再用全模型重训。</p>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 03 ============================ -->
+<section class="section reveal" id="obs" aria-labelledby="obsTitle">
+  <div class="section-head">
+    <div class="section-num">03 / 把问题翻译成数学</div>
+    <h2 id="obsTitle">观测、动作、奖励：强化学习的三件套</h2>
+    <p class="lead">
+      只要把这三件事定义清楚，剩下的就是算法和算力。你可以先记住一个类比：
+      <strong>观测是仪表盘，动作是方向盘和油门，奖励是教练的评分。</strong>
+      这个项目把它们组织成一个 <strong>MDP</strong>（马尔可夫决策过程）——名字很吓人，
+      其实就是一个循环：看到状态 → 做动作 → 得到奖励 → 进入下一个状态。
+    </p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <div class="card-kicker">Observation · 观测</div>
+      <h3>30 个数字，组成机器人的“仪表盘”</h3>
+      <p class="muted" style="font-size:13px;line-height:1.7">
+        把鼠标放到色块上，看看每一组数字在说什么。
+        注意：观测里<strong>没有图像、没有地形图、没有“正确动作”</strong>，只有指令和本体感觉。
+      </p>
+
+      <div class="obs-bar" id="obsBar" role="list" aria-label="30 维观测的分组">
+        <button class="obs-seg cmd active" style="flex:3" data-obs="cmd" role="listitem"><b>指令</b><span>3 维</span></button>
+        <button class="obs-seg height" style="flex:1" data-obs="height" role="listitem"><b>高</b><span>1</span></button>
+        <button class="obs-seg angvel" style="flex:3" data-obs="angvel" role="listitem"><b>角速度</b><span>3</span></button>
+        <button class="obs-seg grav" style="flex:3" data-obs="grav" role="listitem"><b>重力</b><span>3</span></button>
+        <button class="obs-seg joint" style="flex:6" data-obs="joint" role="listitem"><b>关节位置</b><span>6</span></button>
+        <button class="obs-seg jvel" style="flex:4" data-obs="jvel" role="listitem"><b>腿速度</b><span>4</span></button>
+        <button class="obs-seg jvel" style="flex:2;background:#127f74" data-obs="wvel" role="listitem"><b>轮速</b><span>2</span></button>
+        <button class="obs-seg aact" style="flex:6" data-obs="aact" role="listitem"><b>上一帧动作</b><span>6</span></button>
+        <button class="obs-seg leg" style="flex:2" data-obs="leg" role="listitem"><b>腿摆</b><span>2</span></button>
+      </div>
+
+      <div class="obs-detail" id="obsDetail" aria-live="polite">
+        <div class="od-top"><span class="swatch" id="obsSwatch" style="background:#e2602f"></span><h4 id="obsName">速度 / 转向 / 高度指令</h4><span class="od-dim" id="obsDim">3 维</span></div>
+        <p id="obsDesc"><b>[vx_cmd, 0, yaw_cmd]</b>：告诉我“想走多快、想转多快”。第三个数是高度指令，单独占 1 维，并且乘了 5，让数值量级接近其他输入。这是每个回合 reset 时随机采样的。</p>
+      </div>
+      <div class="legend">
+        <span class="lg"><i style="background:#e2602f"></i>指令</span>
+        <span class="lg"><i style="background:#d99b1d"></i>高度</span>
+        <span class="lg"><i style="background:#2f6fe0"></i>角速度</span>
+        <span class="lg"><i style="background:#5b5bd6"></i>重力</span>
+        <span class="lg"><i style="background:#0e7c72"></i>关节</span>
+        <span class="lg"><i style="background:#169c8e"></i>速度</span>
+        <span class="lg"><i style="background:#7b5ea7"></i>动作</span>
+        <span class="lg"><i style="background:#b54a63"></i>腿摆</span>
+      </div>
+      <p class="muted" style="font-size:10.5px;line-height:1.55;margin:9px 0 0">
+        以 <span class="mono">full_env.py</span> 当前代码为准：30 维。README 里早期版本写的 28 维是旧接口。
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-kicker">Why these numbers?</div>
+      <h3>每一组观测，都在回答一个问题</h3>
+      <div class="diag-list" style="margin-top:16px">
+        <div class="diag-item" style="grid-template-columns:34px 1fr;padding:12px 14px">
+          <span class="d-num" style="width:28px;height:28px;font-size:10px">1</span>
+          <div><b>指令：你想让我做什么？</b><p>vx / yaw / height。同一个策略要同时学会前进、转向、站高，所以指令必须作为输入。</p></div>
+        </div>
+        <div class="diag-item" style="grid-template-columns:34px 1fr;padding:12px 14px">
+          <span class="d-num" style="width:28px;height:28px;font-size:10px">2</span>
+          <div><b>重力投影：我现在歪了多少？</b><p>把重力方向投影到机身坐标系，3 个数就编码了 roll / pitch。比直接给欧拉角更平滑，也避免 ±180° 跳变。</p></div>
+        </div>
+        <div class="diag-item" style="grid-template-columns:34px 1fr;padding:12px 14px">
+          <span class="d-num" style="width:28px;height:28px;font-size:10px">3</span>
+          <div><b>关节位置 / 速度：我的身体在哪？</b><p>4 个腿关节 + 2 个轮子，再加腿/轮的角速度。这是机器人的“本体感觉”，没有它就无法闭环。</p></div>
+        </div>
+        <div class="diag-item" style="grid-template-columns:34px 1fr;padding:12px 14px">
+          <span class="d-num" style="width:28px;height:28px;font-size:10px">4</span>
+          <div><b>上一帧动作：我刚才做了什么？</b><p>让策略知道自己的输出历史，减少抖动，也让“动作变化率”惩罚有依据。严格来说这不是环境状态，但对控制很有用。</p></div>
+        </div>
+        <div class="diag-item" style="grid-template-columns:34px 1fr;padding:12px 14px">
+          <span class="d-num" style="width:28px;height:28px;font-size:10px">5</span>
+          <div><b>腿摆角误差：五连杆的“虚拟腿”角度</b><p>由机身与轮心的几何关系算出，再减去 trim。LQR 老师直接用这个量；v11 之后把它加进观测，策略才更容易稳住腿摆。</p></div>
+        </div>
+      </div>
+      <div class="callout warn" style="margin-bottom:0">
+        <div class="callout-title">它没有看到的东西</div>
+        <p>地形、摩擦系数、质量变化、电机温度、通信延迟——当前都没进观测，也没有做域随机化（obs_noise=0）。这是 sim2real 的风险：仿真里很稳，不代表实机也稳。</p>
+      </div>
+    </div>
+  </div>
+
+  <div style="margin-top:26px">
+    <div class="action-lab">
+      <div class="action-lab-head">
+        <div>
+          <h3>动手：解码 6 维动作</h3>
+          <p>拖动滑块，看看网络输出的数会变成什么目标。这里是<strong>教学简化版</strong>；v37 的腿长还会被高度环接管。</p>
+        </div>
+        <span class="pill orange">Action lab</span>
+      </div>
+      <div class="action-groups">
+        <div class="action-group">
+          <h4>腿部动作 ×4 <span class="pill">位置目标</span></h4>
+          <div class="slider-row"><label for="leg0">左后</label><input id="leg0" type="range" min="-1" max="1" step="0.01" value="0"><output id="outLeg0">0.00 rad</output></div>
+          <div class="slider-row"><label for="leg1">右后</label><input id="leg1" type="range" min="-1" max="1" step="0.01" value="0"><output id="outLeg1">0.00 rad</output></div>
+          <div class="slider-row"><label for="leg2">左前</label><input id="leg2" type="range" min="-1" max="1" step="0.01" value="0"><output id="outLeg2">0.00 rad</output></div>
+          <div class="slider-row"><label for="leg3">右前</label><input id="leg3" type="range" min="-1" max="1" step="0.01" value="0"><output id="outLeg3">0.00 rad</output></div>
+        </div>
+        <div class="action-group">
+          <h4>轮子动作 ×2 <span class="pill teal">速度目标</span></h4>
+          <div class="slider-row"><label for="wheelL">左轮</label><input id="wheelL" type="range" min="-1" max="1" step="0.01" value="0.5"><output id="outWheelL">5.0 rad/s</output></div>
+          <div class="slider-row"><label for="wheelR">右轮</label><input id="wheelR" type="range" min="-1" max="1" step="0.01" value="0.5"><output id="outWheelR">5.0 rad/s</output></div>
+          <div class="callout" style="margin:12px 0 0;padding:12px 14px">
+            <p style="font-size:11.5px">轮速目标 = <b>10 × 动作</b>。5 rad/s × 0.06 m 轮半径 ≈ <b>0.30 m/s</b>。注意：这只是目标，真正能不能到，还要看轮力矩和地面。</p>
+          </div>
+        </div>
+      </div>
+      <div class="action-summary">
+        <span class="as">教学范围（动作 ±1）：腿 <b>±0.5 rad</b> / 轮 <b>±10 rad/s</b></span>
+        <span class="as">代码硬限幅：轮速目标 <b>±100 rad/s</b></span>
+        <span class="as">腿力矩限幅 <b>±20 N·m</b></span>
+        <span class="as">轮力矩限幅 <b>±5.6 N·m</b></span>
+      </div>
+      <p class="muted" style="font-size:10.5px;line-height:1.55;margin:10px 0 0">
+        滑块按动作 ±1 展示；代码里动作会先 clamp 到 ±10，再乘缩放。轮速目标还会再 clamp 到 ±100 rad/s。
+      </p>
+      <div class="cmd-chips" aria-label="动作预设">
+        <button class="cmd-chip" data-preset="stand">站立：全部归零</button>
+        <button class="cmd-chip" data-preset="forward">前进：两轮 +0.5</button>
+        <button class="cmd-chip" data-preset="left">左转：左轮大、右轮小</button>
+        <button class="cmd-chip" data-preset="right">右转：左轮小、右轮大</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-top:22px">
+    <div class="card">
+      <div class="card-kicker">Episode · 一个回合</div>
+      <h3>20 秒，1000 步，然后重新开始</h3>
+      <p class="muted" style="font-size:13px;line-height:1.7">
+        训练不是让机器人永远跑下去。每个环境在 reset 时随机采样一条指令和一个初始姿态，
+        然后最多跑 20 秒。提前结束的条件是：
+      </p>
+      <div class="term-grid">
+        <div class="term"><b>&lt; 0.12 m</b><span>机身高度太低，基本是摔了</span></div>
+        <div class="term"><b>&gt; 0.6 rad</b><span>横滚太大，侧翻</span></div>
+        <div class="term"><b>&gt; 0.7 rad</b><span>俯仰太大，前扑/后仰</span></div>
+      </div>
+      <p class="muted" style="font-size:12px;line-height:1.65;margin:14px 0 0">
+        终止不是惩罚本身，而是“这段数据没用了，重新来”。所以训练早期回合很短，
+        日志里的 <span class="mono">len</span> 会从 24 开始慢慢涨——那不是它活了 24 步，而是这一轮只采样了 24 步。
+      </p>
+    </div>
+    <div class="card">
+      <div class="card-kicker">Command sampling · 指令采样</div>
+      <h3>一套权重，学会一整个指令范围</h3>
+      <p class="muted" style="font-size:13px;line-height:1.7">
+        每个环境 reset 时，都会从范围里均匀采样一条新指令。512 个环境同时跑，
+        相当于 512 个“不同难度 / 不同目标”的平行世界。策略必须学会<strong>根据指令调整行为</strong>，
+        而不是记住一个固定动作。
+      </p>
+      <div class="cmd-chips" style="margin-top:0">
+        <span class="pill orange">vx 0.1 – 0.35 m/s</span>
+        <span class="pill teal">yaw ±0.3 rad/s</span>
+        <span class="pill blue">height 0.19 – 0.26 m</span>
+      </div>
+      <p class="muted" style="font-size:12px;line-height:1.65;margin:14px 0 0">
+        当前 full 训练配置的范围。课程学习会把它分阶段放宽：先低速，再高速；
+        先小转向，再大转向。这样策略不会一上来就被“不可能任务”淹没。
+      </p>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 04 ============================ -->
+<section class="section reveal" id="reward" aria-labelledby="rewardTitle">
+  <div class="section-head">
+    <div class="section-num">04 / 奖励设计</div>
+    <h2 id="rewardTitle">奖励不是“越多越好”，而是“你到底想要什么”</h2>
+    <p class="lead">
+      机器人不会读你的心思，它只会最大化你写的数字。你写什么，它就学什么；
+      你漏掉什么，它就可能牺牲什么。这个项目的历史，几乎就是一部“奖励权重调整史”。
+    </p>
+  </div>
+
+  <div class="reward-hero">
+    <div class="rh-top">
+      <div>
+        <div class="card-kicker" style="margin-bottom:5px">Reward · 当前 full 配置</div>
+        <h3>每一步的奖励，是一个加权和</h3>
+      </div>
+      <div class="score">r<sub>t</sub></div>
+    </div>
+    <div class="formula">
+      r<sub>t</sub> = <span class="c1">0.2</span> <span class="cm">// 活着就有</span>
+      + <span class="c2">4.5·att</span> + <span class="c2">2.0·leg</span>
+      + <span class="c3">0.5·vx</span> + <span class="c3">6.0·yaw</span> + <span class="c3">0.3·height</span>
+      + <span class="c2">8·ref_vx</span> + <span class="c2">4·ref_h</span> + <span class="c2">8·ref_leg</span>
+      <span class="c4">− 5·yaw² − 100·Δh² − 300·pitch² − 200·over_speed² − ...</span>
+    </div>
+    <p class="muted" style="font-size:12px;line-height:1.7;margin:12px 0 0">
+      每个正项都经过 <span class="mono">exp(-误差² / σ)</span> 压到 0–1，再乘权重；
+      每个惩罚项则是误差的平方，越大罚得越狠。一个回合 1000 步，所以日志里的总回报能到 2 万多。
+    </p>
+  </div>
+
+  <div class="reward-lab">
+    <div class="lab-chart-wrap">
+      <canvas id="rewardCanvas" aria-label="奖励随误差变化的曲线"></canvas>
+    </div>
+    <div class="lab-controls">
+      <div class="scenario-tabs" role="tablist" aria-label="奖励场景">
+        <button class="scenario-tab active" data-scenario="speed" role="tab" aria-selected="true">速度</button>
+        <button class="scenario-tab" data-scenario="att" role="tab" aria-selected="false">姿态</button>
+        <button class="scenario-tab" data-scenario="leg" role="tab" aria-selected="false">腿摆</button>
+        <button class="scenario-tab" data-scenario="height" role="tab" aria-selected="false">高度</button>
+      </div>
+      <div class="lab-control">
+        <label for="rewardError">当前误差 <b id="rewardErrorLabel">0.24 m/s</b></label>
+        <input id="rewardError" type="range" min="0" max="100" step="1" value="40">
+      </div>
+      <div class="lab-control">
+        <label for="rewardSigma">σ 缩放（教学实验） <b id="rewardSigmaLabel">1.00×</b></label>
+        <input id="rewardSigma" type="range" min="0.25" max="4" step="0.05" value="1">
+      </div>
+      <div class="lab-readout" id="rewardReadout">
+        <span class="big" id="rewardValue">0.45</span>
+        <span id="rewardFormulaText">exp(-0.24² / 0.25) = 0.79</span><br>
+        <span id="rewardWeighted">加权奖励 = 0.5 × 0.79 = 0.39</span>
+      </div>
+      <p class="muted" style="font-size:10.5px;line-height:1.55;margin:0">
+        σ 不是权重，σ 决定“误差多大以内还有梯度”。把 σ 调小，曲线会变得很陡：
+        小误差时更严格，但大误差时几乎没有学习信号。
+      </p>
+    </div>
+  </div>
+
+  <div class="table-wrap" style="margin-top:22px">
+    <table class="reward-table">
+      <thead>
+        <tr><th style="width:20%">奖励项</th><th style="width:12%">权重</th><th style="width:16%">典型 σ</th><th>它在教机器人什么</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><b>alive</b><br><span class="why">存活</span></td><td class="rw">0.2</td><td>—</td><td class="why">每一步只要没摔就有基础分。它让“早点结束”永远不如“再撑一步”。</td></tr>
+        <tr><td><b>att</b><br><span class="why">姿态</span></td><td class="rw">4.5</td><td>0.01</td><td class="why">roll / pitch 越接近 0 分越高。权重很大，因为姿态是站立和行走的前提。</td></tr>
+        <tr><td><b>leg</b><br><span class="why">腿摆</span></td><td class="rw">2.0</td><td>0.1</td><td class="why">左右虚拟腿摆角要接近 trim。腿摆太大，五连杆会“劈叉”，姿态会崩。</td></tr>
+        <tr><td><b>vx</b><br><span class="why">速度</span></td><td class="rw">0.5</td><td>0.25</td><td class="why">实际前进速度接近指令。权重不大，因为速度通常要让位于姿态和力矩约束。</td></tr>
+        <tr><td><b>yaw</b><br><span class="why">转向</span></td><td class="rw">6.0</td><td>0.25</td><td class="why">实际 yaw 角速度接近指令。还另有一个 5.0 的二次惩罚，防止转向误差累积。</td></tr>
+        <tr><td><b>height</b><br><span class="why">高度</span></td><td class="rw">0.3</td><td>0.0025</td><td class="why">机身高度接近指令。σ 很小，因为高度差几厘米就已经很明显了。</td></tr>
+        <tr><td><b>ref_*</b><br><span class="why">LQR 参考</span></td><td class="rw">8 / 4 / 8</td><td>0.15 / 0.01 / 0.1</td><td class="why">跟踪 LQR 老师的 vx / 腿摆参考；高度项用指令高度。这是 Stage C 的“参考答案”，不是动作克隆。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="table-wrap" style="margin-top:14px">
+    <table class="reward-table">
+      <thead>
+        <tr><th style="width:24%">惩罚项</th><th style="width:14%">系数</th><th>它在阻止什么</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><b>pitch²</b></td><td class="rw neg">300</td><td class="why">俯仰角稳态误差。v37 用一个大系数把 pitch 从 0.070 压到 0.035。</td></tr>
+        <tr><td><b>(h - h_cmd)²</b></td><td class="rw neg">100</td><td class="why">高度偏差。和 height 正项一起，形成“既奖励接近、也惩罚偏离”的双保险。</td></tr>
+        <tr><td><b>over_speed²</b></td><td class="rw neg">200</td><td class="why">超过指令 +0.05 m/s 的部分。防止策略为了追速度而冲过头。</td></tr>
+        <tr><td><b>neg_vx</b></td><td class="rw neg">20</td><td class="why">有前进指令时却往后溜。v11c 的后溜问题就是它要治的。</td></tr>
+        <tr><td><b>wheel_diff²</b></td><td class="rw neg">10</td><td class="why">左右轮动作差。防止用“差速”偷速度，结果把 yaw 带偏（v28 的教训）。</td></tr>
+        <tr><td><b>leg² / leg_rate²</b></td><td class="rw neg">3 / 1</td><td class="why">腿摆误差和腿摆变化率。让动作平滑，不要为了追分而高频抖腿。</td></tr>
+        <tr><td><b>action_rate²</b></td><td class="rw neg">0.15</td><td class="why">相邻两帧动作差。减少抖动，也让实机部署更友好。</td></tr>
+        <tr><td><b>joint_vel²</b></td><td class="rw neg">0.01</td><td class="why">腿关节速度。抑制无意义的高频运动。</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <details class="full-reward">
+    <summary>展开完整奖励公式（以 full_env.py 当前代码为准）</summary>
+    <div class="fr-body">
+      <div class="formula">
+r = 0.2
+  + 4.5 · exp(-(roll² + pitch²) / 0.01)
+  + 2.0 · exp(-((eL² + eR²) / 0.1))
+  + 0.5 · exp(-(vx - vx_cmd)² / 0.25)
+  + 6.0 · exp(-(wz - yaw_cmd)² / 0.25)
+  + 0.3 · exp(-(h - h_cmd)² / 0.0025)
+  + 0.2 · clamp(1 - (gx² + gy²) / 0.2, 0, 1)
+  + 8.0 · exp(-(vx - ref_vx)² / 0.15)
+  + 4.0 · exp(-(h - h_cmd)² / 0.01)
+  + 8.0 · exp(-((eL - refL)² + (eR - refR)²) / 0.1)
+  - 5.0 · (wz - yaw_cmd)²
+  - 100 · (h - h_cmd)²
+  - 300 · pitch²
+  - 200 · relu(vx - vx_cmd - 0.05)²
+  - 20 · relu(-vx) · 1[cmd > 0.05]
+  - 10 · (a_wheelL - a_wheelR)² · gate
+  - 3 · (eL² + eR²)
+  - 1.0 · ((eL - eL_prev)² + (eR - eR_prev)²)
+  - 0.15 · mean((a - a_prev)²)
+  - 0.01 · mean(qd_leg²)
+      </div>
+      <p class="muted" style="font-size:11.5px;line-height:1.65;margin:12px 0 0">
+        其中 eL / eR 是左右腿摆角误差，refL / refR 是 LQR 参考腿摆角；gate 是“yaw 指令接近 0 时才生效”的开关。
+        这些数值会随版本变化，以 <span class="mono">wheelleg_rl/full_env.py</span> 和 <span class="mono">train.py</span> 为准。
+      </p>
+    </div>
+  </details>
+
+  <div class="callout teal">
+    <div class="callout-title">为什么权重大小不能直接比较？</div>
+    <p><b>w_pitch_quad = 300</b> 看起来比 <b>w_att = 4.5</b> 大 66 倍，但 pitch 的典型值只有 0.05 rad，平方后是 0.0025，乘 300 只有 0.75。姿态项的误差可能到 0.1–0.3 rad，乘 4.5 后是 0.45–1.35。<strong>权重要和“误差的典型范围”一起看。</strong></p>
+  </div>
+
+  <h3 style="margin-top:32px">奖励冲突：为什么总是“顾此失彼”？</h3>
+  <div class="conflict">
+    <div class="conflict-card"><b>想快 → 腿摆变大</b><span>轮子加速会把反作用力矩传给机身，腿要摆出去维持平衡。速度奖励和腿摆奖励天然拉扯。</span><em>v7 / v35 的取舍</em></div>
+    <div class="conflict-card"><b>想腿直 → 后仰 / 后溜</b><span>把腿摆强行压到 0，策略会用身体后仰或轮子后溜来“骗”过腿摆奖励。</span><em>v11c 的后溜</em></div>
+    <div class="conflict-card"><b>想站高 → 力矩不够</b><span>0.23 m 高站姿需要更大的髋力矩；20 N·m 下，腿、轮、高度三者只能保住两个。</span><em>v21 / v23 的折中</em></div>
+  </div>
+
+  <div class="callout warn">
+    <div class="callout-title">真实案例：策略会“钻奖励的空子”</div>
+    <p>v28 曾经把 0.4 m/s 指令跑到 <b>0.65 m/s</b>，看起来很棒。但它是靠左右轮差速 +0.82 换来的，代价是 yaw 零偏 <b>−0.32</b>——机器人其实在偷偷转圈。v30 加了“yaw≈0 时惩罚轮差”的 <span class="mono">w_diff_reg=10</span>，速度回落到 0.22，但方向干净了。</p>
+    <p><strong>结论：总奖励高，不代表行为对。</strong>每次改奖励，都要用固定指令评估行为，而不是只看曲线。</p>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 05 ============================ -->
+<section class="section reveal" id="ppo" aria-labelledby="ppoTitle">
+  <div class="section-head">
+    <div class="section-num">05 / 算法</div>
+    <h2 id="ppoTitle">PPO：让策略小步、稳定地变强</h2>
+    <p class="muted mono" style="font-size:11px;letter-spacing:.04em;margin:-6px 0 12px">Proximal Policy Optimization · 近端策略优化</p>
+    <p class="lead">
+      如果一次更新太猛，策略可能从“会走”直接变成“全摔”。PPO 的核心就一句话：
+      <strong>好动作多做一点，但一次别改太多。</strong>它不是唯一算法，但在这个项目里够稳、够简单。
+    </p>
+  </div>
+
+  <div class="ppo-map">
+    <div class="net-card">
+      <div class="nc-head"><b>Actor · 演员（策略网络）</b><span class="pill orange">决定做什么</span></div>
+      <div class="net-diagram" aria-label="Actor 网络结构 30 到 512 到 256 到 128 到 6">
+        <div class="net-layer input"><b>30</b>观测</div><span class="net-arrow">→</span>
+        <div class="net-layer"><b>512</b>ELU</div><span class="net-arrow">→</span>
+        <div class="net-layer"><b>256</b>ELU</div><span class="net-arrow">→</span>
+        <div class="net-layer"><b>128</b>ELU</div><span class="net-arrow">→</span>
+        <div class="net-layer output"><b>6</b>动作均值</div>
+      </div>
+      <p class="net-note">
+        输出 6 个动作的<strong>均值</strong>，再加一个可学习的<strong>标准差</strong>（初始 0.3）。
+        训练时从正态分布里采样动作，部署时直接用均值。这样它既能探索，也能稳定执行。
+      </p>
+    </div>
+    <div class="net-card">
+      <div class="nc-head"><b>Critic · 评论家（价值网络）</b><span class="pill teal">预测未来总分</span></div>
+      <div class="net-diagram" aria-label="Critic 网络结构 30 到 512 到 256 到 128 到 1">
+        <div class="net-layer input"><b>30</b>观测</div><span class="net-arrow">→</span>
+        <div class="net-layer"><b>512</b>ELU</div><span class="net-arrow">→</span>
+        <div class="net-layer"><b>256</b>ELU</div><span class="net-arrow">→</span>
+        <div class="net-layer"><b>128</b>ELU</div><span class="net-arrow">→</span>
+        <div class="net-layer output"><b>1</b>价值</div>
+      </div>
+      <p class="net-note">
+        输入同样的 30 维观测，输出一个数：<strong>“以现在这个状态，未来大概能拿多少总分？”</strong>
+        它不控制机器人，只负责给演员的动作打分，帮助计算 advantage。
+      </p>
+    </div>
+  </div>
+
+  <div class="pipeline" aria-label="PPO 一次迭代的五步">
+    <div class="pipe-step">
+      <div class="ps-num">1</div>
+      <b>采样 Rollout</b>
+      <span>512 个环境各跑 24 步，收集 12,288 条经验。</span>
+      <em>≈ 0.48 s/环境</em>
+    </div>
+    <div class="pipe-step">
+      <div class="ps-num">2</div>
+      <b>算 Advantage</b>
+      <span>用 GAE 算“这个动作比预期好多少”。</span>
+      <em>γ=0.99 · λ=0.95</em>
+    </div>
+    <div class="pipe-step">
+      <div class="ps-num">3</div>
+      <b>更新 Actor</b>
+      <span>提高好动作的概率，但用 clip 限制步长。</span>
+      <em>clip=0.2</em>
+    </div>
+    <div class="pipe-step">
+      <div class="ps-num">4</div>
+      <b>更新 Critic</b>
+      <span>让价值预测更接近真实回报，MSE 损失。</span>
+      <em>5 epochs × 4 minibatches</em>
+    </div>
+    <div class="pipe-step">
+      <div class="ps-num">5</div>
+      <b>加一点探索</b>
+      <span>熵奖励让策略别太早“锁死”。</span>
+      <em>entropy=0.02</em>
+    </div>
+  </div>
+
+  <div class="clip-lab">
+    <div class="clip-chart-wrap">
+      <canvas id="clipCanvas" aria-label="PPO clip 目标函数示意图"></canvas>
+    </div>
+    <div class="clip-controls">
+      <div class="toggle-group" role="group" aria-label="Advantage 符号">
+        <button class="toggle-btn active" data-adv="1">A &gt; 0 · 好动作</button>
+        <button class="toggle-btn" data-adv="-1">A &lt; 0 · 坏动作</button>
+      </div>
+      <div class="lab-control">
+        <label for="ratioSlider">概率比 r = π_new / π_old <b id="ratioLabel">1.00</b></label>
+        <input id="ratioSlider" type="range" min="0" max="2" step="0.01" value="1">
+      </div>
+      <div class="clip-readout" id="clipReadout">
+        <span class="hl">r = 1.00</span>，<span class="hl2">A = +1</span><br>
+        未裁剪：r·A = 1.00<br>
+        裁剪后：min(1.00, clip(1.00)·1) = <span class="hl">1.00</span><br>
+        <span class="hl2">在安全区内：正常更新</span>
+      </div>
+      <p class="muted" style="font-size:10.5px;line-height:1.55;margin:0">
+        拖动 r：当新策略想把某个动作的概率改得太多（r &gt; 1.2 或 r &lt; 0.8），
+        PPO 就只取“未裁剪”和“裁剪后”里更保守的那一项。这就是“小步快跑”的保险丝。
+      </p>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-top:22px">
+    <div class="card">
+      <div class="card-kicker">Advantage · 优势</div>
+      <h3>“这个动作，比平均好多少？”</h3>
+      <p class="muted" style="font-size:13px;line-height:1.7">
+        光看奖励不够，因为同样 +1 分，在“本来就要摔”的状态和“本来很稳”的状态下意义不同。
+        Advantage 把它变成相对值：
+      </p>
+      <div class="formula" style="margin-top:10px">
+A(s,a) ≈ 实际回报 − Critic 预测的回报
+      </div>
+      <p class="muted" style="font-size:12.5px;line-height:1.7;margin:12px 0 0">
+        A &gt; 0：这个动作比预期好，提高它的概率。<br>
+        A &lt; 0：这个动作比预期差，降低它的概率。<br>
+        训练时还会对一批 advantage 做标准化，让更新尺度更稳定。
+      </p>
+    </div>
+    <div class="card">
+      <div class="card-kicker">GAE · 广义优势估计</div>
+      <h3>既看眼前，也看未来，但越远越打折</h3>
+      <p class="muted" style="font-size:13px;line-height:1.7">
+        GAE 把 1 步、2 步、3 步……的“临时优势”按 λ 加权混合。γ=0.99 表示未来奖励每步乘 0.99，
+        λ=0.95 控制“看多远”的偏差与方差平衡。
+      </p>
+      <div class="formula" style="margin-top:10px">
+δ<sub>t</sub> = r<sub>t</sub> + γ·V(s<sub>t+1</sub>) − V(s<sub>t</sub>)
+A<sub>t</sub> = δ<sub>t</sub> + γλ·δ<sub>t+1</sub> + (γλ)²·δ<sub>t+2</sub> + ...
+      </div>
+      <p class="muted" style="font-size:12px;line-height:1.65;margin:12px 0 0">
+        直观理解：不是只看这一步的奖励，也不是盲目相信一整个回合的总分，
+        而是把“最近的几步”和“Critic 的长期预测”折中起来。
+      </p>
+    </div>
+  </div>
+
+  <div class="ppo-warning">
+    <div class="pw-icon">⚠️</div>
+    <p><b>PPO 不保证单调变好。</b>它可能出现“回报涨到 25,000，下一次更新崩回 8,000”的情况。所以项目每 50 次迭代存一个 checkpoint，并用固定指令评估选 best，而不是直接拿 <span class="mono">last.pt</span>。v37 训练了 300 轮，但最佳 checkpoint 是 <b>model_100</b>。</p>
+  </div>
+
+  <div class="grid-3" style="margin-top:22px">
+    <div class="card flat">
+      <div class="card-kicker">为什么是 24 步？</div>
+      <p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">太短：一批数据里回合没结束，优势估计方差大；太长：数据变旧，更新滞后。24 步 × 50 Hz = 0.48 秒，是一个折中。</p>
+    </div>
+    <div class="card flat">
+      <div class="card-kicker">为什么是 512 个环境？</div>
+      <p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">GPU 喜欢并行。512 个环境同时采样，一次迭代就有 12,288 条经验，而且指令、姿态、难度都更分散，降低过拟合。本页数字以 512 为例，代码也支持 256 / 1024。</p>
+    </div>
+    <div class="card flat">
+      <div class="card-kicker">为什么用 MuJoCo Warp？</div>
+      <p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">S4000 没有 CUDA，Isaac Sim 跑不了。MuJoCo Warp 的 MUSA 移植能让物理仿真也在 GPU 上并行，512 环境约 3,700–4,200 控制步/秒。</p>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 06 ============================ -->
+<section class="section reveal" id="iteration" aria-labelledby="iterationTitle">
+  <div class="section-head">
+    <div class="section-num">06 / 一次训练迭代</div>
+    <h2 id="iterationTitle">把一次训练迭代，拆成 7 个动作</h2>
+    <p class="lead">
+      训练日志里一行 <span class="mono">[100] ...</span>，背后其实发生了七件事。
+      点下面的播放按钮，或者直接点任意一步，看看这一轮到底在干什么。
+    </p>
+  </div>
+
+  <div class="iteration-player">
+    <div class="player-top">
+      <h3>一轮 PPO 迭代 · 512 环境</h3>
+      <div class="player-controls">
+        <button class="play-btn" id="playIteration" type="button">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M7 4l13 8-13 8V4z" fill="currentColor"/></svg>
+          <span id="playIterationText">播放</span>
+        </button>
+        <div class="player-progress" aria-hidden="true"><i id="playerProgress"></i></div>
+      </div>
+    </div>
+    <div class="player-steps" role="tablist" aria-label="训练迭代步骤">
+      <button class="player-step active" data-step="0" role="tab" aria-selected="true"><span class="psn">01</span>设课程</button>
+      <button class="player-step" data-step="1" role="tab" aria-selected="false"><span class="psn">02</span>采样</button>
+      <button class="player-step" data-step="2" role="tab" aria-selected="false"><span class="psn">03</span>重置</button>
+      <button class="player-step" data-step="3" role="tab" aria-selected="false"><span class="psn">04</span>算 GAE</button>
+      <button class="player-step" data-step="4" role="tab" aria-selected="false"><span class="psn">05</span>更新</button>
+      <button class="player-step" data-step="5" role="tab" aria-selected="false"><span class="psn">06</span>记录</button>
+      <button class="player-step" data-step="6" role="tab" aria-selected="false"><span class="psn">07</span>存档</button>
+    </div>
+    <div class="player-detail" aria-live="polite">
+      <div>
+        <h4 id="playerTitle">设置课程：先别一上来就追 0.4 m/s</h4>
+        <p id="playerBody">课程学习会按训练进度调整指令范围。比如前 1/3 只跑 0.1–0.2 m/s，中间 1/3 放到 0.1–0.3，最后才到 0.1–0.4。低速时成功率高，策略先学会“稳住”，再学“走快”。</p>
+      </div>
+      <div class="pd-time" id="playerTime">约 0.0 s</div>
+    </div>
+  </div>
+
+  <div class="chart-card">
+    <div class="chart-head">
+      <div>
+        <h3>真实训练日志：回报、存活和探索</h3>
+        <p>数据来自 <span class="mono">logs/train_full_v37.log</span> 与 <span class="mono">logs/train_full_v7.log</span>，已降采样。切换标签看不同指标。</p>
+      </div>
+      <div class="chart-tabs" role="tablist" aria-label="训练曲线切换">
+        <button class="chart-tab active" data-chart="v37rew" role="tab" aria-selected="true">v37 总回报</button>
+        <button class="chart-tab" data-chart="v37len" role="tab" aria-selected="false">v37 存活步数</button>
+        <button class="chart-tab" data-chart="v37step" role="tab" aria-selected="false">v37 每步奖励</button>
+        <button class="chart-tab" data-chart="v7rew" role="tab" aria-selected="false">v7 总回报</button>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <canvas id="trainingCanvas" aria-label="训练日志曲线"></canvas>
+      <div class="chart-tooltip" id="chartTooltip"></div>
+    </div>
+    <div class="chart-note"><span class="dot"></span><span id="chartNote">v37 的回报在 50 轮左右就接近 24,000，然后基本走平。这不是“训练停了”，而是回合长度先到了 1000 步上限。</span></div>
+  </div>
+
+  <div class="illusion">
+    <div>
+      <div class="card-kicker">Beginner trap · 别被总回报骗了</div>
+      <h3 style="margin-bottom:8px">总回报涨了 8.9 倍，每步奖励只涨了 7%</h3>
+      <p>
+        早期回合很短，总回报 = 每步奖励 × 存活步数。回合从 120 步涨到 1000 步，
+        总回报自然跟着涨。真正衡量“动作好不好”的，是每步平均奖励，以及固定指令下的评估。
+      </p>
+      <div class="big-stat">
+        <div class="bs"><b>2,817</b><span>iter 5 总回报 / 120 步</span></div>
+        <div class="bs"><b>25,167</b><span>iter 300 总回报 / 1000 步</span></div>
+        <div class="bs"><b>23.5 → 25.2</b><span>每步奖励只涨 7%</span></div>
+      </div>
+    </div>
+    <div class="mini-bars" aria-label="总回报与每步奖励的对比">
+      <div class="mini-bar">
+        <label><span>总回报（相对 iter 5）</span><b>8.9×</b></label>
+        <div class="track"><div class="fill" style="width:100%"></div></div>
+      </div>
+      <div class="mini-bar">
+        <label><span>每步奖励（相对 iter 5）</span><b>1.07×</b></label>
+        <div class="track"><div class="fill" style="width:7%;background:linear-gradient(90deg,var(--teal),var(--teal-2))"></div></div>
+      </div>
+      <p class="muted" style="font-size:11px;line-height:1.6;margin:6px 0 0">
+        数字来自 v37 日志（四舍五入）。总回报的绝对值还会被奖励权重影响，
+        所以不同版本之间不要直接比“谁的总分高”。
+      </p>
+    </div>
+  </div>
+
+  <div class="log-card" style="margin-top:22px">
+    <div class="lc-head">
+      <b>train_full_v37.log</b>
+      <div class="lc-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+    </div>
+    <div class="logline">[  <span class="tok-it">100</span>] fps=  <span class="tok-fps">4178</span>  rew=<span class="tok-rew">24343.19</span>  len= <span class="tok-len">993.3</span>  vloss=<span class="tok-vloss">716.157</span>  ent=<span class="tok-ent">1.186</span></div>
+    <div class="log-fields">
+      <div class="log-field it"><b>[100] 迭代</b><span>第 100 次策略更新。不是第 100 个回合。</span></div>
+      <div class="log-field fps"><b>fps=4178</b><span>全系统每秒处理约 4,178 个控制步（512 环境合计）。</span></div>
+      <div class="log-field rew"><b>rew=24343</b><span>最近 100 个回合的平均总回报。一个回合 1000 步，所以每步约 24.5。</span></div>
+      <div class="log-field len"><b>len=993.3</b><span>平均存活 993 步，接近 1000 步上限。回合自然结束，不是全部摔倒。</span></div>
+      <div class="log-field vloss"><b>vloss=716</b><span>Critic 的预测误差。回报大时这个数也会大，重点看有没有突然爆炸。</span></div>
+      <div class="log-field ent"><b>ent=1.186</b><span>探索熵。从 1.29 缓慢降到 1.19，说明策略在收敛，但还没完全锁死。</span></div>
+    </div>
+    <div class="verdict">
+      <div class="v-ico">✅</div>
+      <p><b>这条日志读作：</b>第 100 轮，系统每秒采样约 4,178 个控制步，最近回合平均回报 24,343，平均活到 993 步（接近 20 秒上限），Critic 误差 716，探索熵 1.186。<br>
+      <b>看起来健康，但别急着庆祝：</b>存活接近 1000 步只说明“能撑到超时”，不说明速度、yaw、腿摆都达标。必须看固定指令评估。</p>
+    </div>
+  </div>
+
+  <div class="callout blue">
+    <div class="callout-title">一个很容易误读的细节</div>
+    <p>训练第 1 轮日志里的 <span class="mono">len=24</span>，不是“机器人只活了 24 步”，而是“这一轮只采样了 24 步，还没有任何回合结束”。日志在没有已完成回合时，会用当前 rollout 的平均长度兜底。读日志要先理解它是怎么算的。</p>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 07 ============================ -->
+<section class="section reveal" id="versions" aria-labelledby="versionsTitle">
+  <div class="section-head">
+    <div class="section-num">07 / 版本史</div>
+    <h2 id="versionsTitle">这个项目，其实是在反复回答一个问题：姿态和速度，怎么取舍？</h2>
+    <p class="lead">
+      从 v7 到 v37，代码改了很多，但主线只有几条：力矩够不够、参考轨迹有没有用、
+      高度环怎么分层、奖励会不会被钻空子。点一个版本，看它改了什么、学到了什么。
+    </p>
+  </div>
+
+  <div class="version-explorer">
+    <div class="version-tabs" role="tablist" aria-label="版本选择">
+      <button class="version-tab" data-version="v7" role="tab" aria-selected="false">v7</button>
+      <button class="version-tab" data-version="v11c" role="tab" aria-selected="false">v11c</button>
+      <button class="version-tab" data-version="v12" role="tab" aria-selected="false">v12</button>
+      <button class="version-tab" data-version="v14" role="tab" aria-selected="false">v14</button>
+      <button class="version-tab" data-version="v16" role="tab" aria-selected="false">v16</button>
+      <button class="version-tab" data-version="v17" role="tab" aria-selected="false">v17</button>
+      <button class="version-tab" data-version="v21" role="tab" aria-selected="false">v21</button>
+      <button class="version-tab" data-version="v23" role="tab" aria-selected="false">v23</button>
+      <button class="version-tab" data-version="v27" role="tab" aria-selected="false">v27</button>
+      <button class="version-tab" data-version="v30" role="tab" aria-selected="false">v30</button>
+      <button class="version-tab" data-version="v35" role="tab" aria-selected="false">v35</button>
+      <button class="version-tab active" data-version="v37" role="tab" aria-selected="true">v37</button>
+    </div>
+    <div class="version-panel">
+      <div class="version-meta">
+        <span class="pill orange tag" id="versionTag">结构 + 奖励 + 选点</span>
+        <h3 id="versionTitle">v37：腿长 PID + pitch 修正</h3>
+        <p class="vm-sub" id="versionSub">从 v36_150 续训 300 轮，低学习率；腿长用 IK 前馈 + PID，pitch 用二次惩罚压稳态误差。</p>
+        <div class="metric-chips" id="versionChips">
+          <span class="metric-chip">vx 0.18 @ 0.20</span>
+          <span class="metric-chip">vx 0.32 @ 0.35</span>
+          <span class="metric-chip">pitch 0.017 / 0.035</span>
+          <span class="metric-chip">腿长误差 2–3 mm</span>
+          <span class="metric-chip">0 摔倒</span>
+        </div>
+      </div>
+      <div class="version-story">
+        <div class="story-block"><b>改了什么</b><p id="versionChange">腿长不再纯靠策略：五连杆 IK 给前馈，PID（kp=10, ki=3）补稳态误差；高度锁让策略只管腿摆角。奖励里 <span class="mono">w_pitch_quad=300</span> 压 pitch，<span class="mono">w_vx_over=200</span> 治速度过冲。</p></div>
+        <div class="story-block"><b>结果</b><p id="versionResult">腿长稳态误差从 5–8 mm 降到 <strong>2–3 mm</strong>；pitch @ 0.35 从 0.070 降到 <strong>0.035</strong>；yaw ±0.5 能跟到 ∓0.39/+0.48；速度 0.18/0.32 m/s；0 摔倒。</p></div>
+        <div class="story-block"><b>教训</b><p id="versionLesson"><strong>不是轮数越多越好。</strong>300 轮里最佳 checkpoint 是 model_100；200/300 反而退化。结构（PID）解决腿长，奖励 + 训练解决 pitch，但必须按评估选点。</p></div>
+      </div>
+    </div>
+    <p class="version-note">数字来自 README 的评估记录；不同版本的指令范围、力矩上限和奖励权重不同，趋势比绝对值更重要。</p>
+  </div>
+
+  <div class="philosophy">
+    <div class="philosophy-card pose">
+      <div class="p-head"><h4>姿态优先 · v27_400</h4><span class="pill teal">稳、平滑、起步好</span></div>
+      <p>“先站好，再谈走。” 起步腿摆、yaw、腿高都很干净，但速度被让掉了。</p>
+      <ul>
+        <li>0.4 指令 → <strong>0.04 m/s</strong>（几乎站着）</li>
+        <li>稳态腿摆 p95 <strong>0.071–0.083</strong></li>
+        <li>yaw ±0.4 → <strong>−0.33 / +0.28</strong></li>
+        <li>0.26 m 高站姿 1000 步 0 摔倒</li>
+      </ul>
+    </div>
+    <div class="philosophy-card speed">
+      <div class="p-head"><h4>速度优先 · v35_100</h4><span class="pill orange">能走、能转、速度好</span></div>
+      <p>“先把速度追上来。” 0.2/0.35 指令都能跟上，但腿摆明显变大。</p>
+      <ul>
+        <li>0.2 指令 → <strong>0.23–0.25 m/s</strong></li>
+        <li>0.35 指令 → <strong>0.22–0.32 m/s</strong></li>
+        <li>腿摆 p95 <strong>0.115–0.158</strong></li>
+        <li>yaw ±0.3 → ±0.25–0.33；0 摔倒</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="table-wrap" style="margin-top:18px">
+    <table class="reward-table">
+      <thead>
+        <tr><th>版本</th><th>定位</th><th>0.2 指令</th><th>0.35 / 0.4 指令</th><th>腿摆 p95</th><th>pitch</th><th>yaw</th></tr>
+      </thead>
+      <tbody>
+        <tr><td><b>v27_400</b></td><td class="why">姿态优先</td><td class="why">—</td><td class="why">0.04 @ 0.4</td><td class="why">0.071–0.083</td><td class="why">起步 0.07–0.09</td><td class="why">±0.4 → −0.33/+0.28</td></tr>
+        <tr><td><b>v35_100</b></td><td class="why">速度版</td><td class="why">0.23–0.25</td><td class="why">0.22–0.32 @ 0.35</td><td class="why">0.115–0.158</td><td class="why">0.046 / 0.070</td><td class="why">±0.3 → ±0.25–0.33</td></tr>
+        <tr><td><b>v37_100</b></td><td class="why">工程优化</td><td class="why">0.18</td><td class="why">0.32 @ 0.35</td><td class="why">未单独列</td><td class="why"><strong>0.017 / 0.035</strong></td><td class="why">±0.5 → ∓0.39/+0.48</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid-3" style="margin-top:22px">
+    <div class="card flat">
+      <div class="card-kicker">经验 01</div>
+      <h3 style="font-size:15px">先修物理可行域，再调 RL</h3>
+      <p class="muted" style="font-size:12px;line-height:1.65;margin:0">力矩 15→20 N·m、加气弹簧、加高度锁，这些“非算法”的改动，比换网络结构更能决定成败。RL 只能在可行域里找最优；可行域是空的，它只能牺牲目标。</p>
+    </div>
+    <div class="card flat">
+      <div class="card-kicker">经验 02</div>
+      <h3 style="font-size:15px">奖励是任务说明书，不是魔法</h3>
+      <p class="muted" style="font-size:12px;line-height:1.65;margin:0">每次只改一个变量，记录固定指令下的评估。否则你无法知道是奖励、课程、学习率还是随机种子起了作用。</p>
+    </div>
+    <div class="card flat">
+      <div class="card-kicker">经验 03</div>
+      <h3 style="font-size:15px">结构 &gt; 蛮力</h3>
+      <p class="muted" style="font-size:12px;line-height:1.65;margin:0">IK 前馈 + PID 腿长 + 高度锁，把“腿长”从策略的工作里拿走，策略只学它擅长的腿摆、平衡和速度。分层控制让探索空间小很多。</p>
+    </div>
+  </div>
+
+  <div class="callout warn" style="margin-bottom:0">
+    <div class="callout-title">别忘了：这些数字都来自仿真</div>
+    <p>v37 的“0 摔倒”是 MJWarp 里的结果。实机的摩擦、通信延迟、电机饱和、传感器噪声都和仿真不同；当前还没有系统的域随机化。sim2real 是下一步，不是已经完成。</p>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 08 ============================ -->
+<section class="section reveal" id="debug" aria-labelledby="debugTitle">
+  <div class="section-head">
+    <div class="section-num">08 / 读日志与调试</div>
+    <h2 id="debugTitle">训练不动了？先别改网络，按这个顺序查</h2>
+    <p class="lead">
+      新手最容易犯的错，是一看到回报不涨就开始加层、换学习率、改奖励。
+      这个项目踩过的坑说明：<strong>先看物理，再看算法。</strong>下面这个顺序能帮你排除掉大部分“假问题”。
+    </p>
+  </div>
+
+  <div class="diag-list">
+    <div class="diag-item">
+      <span class="d-num">01</span>
+      <div><b>力矩饱和率：腿和轮有多少时间顶到限幅？</b><p>如果腿部 &gt; 60% 时间在 ±20 N·m，说明物理上已经不够用了。继续调 RL 只会让策略在几个坏目标之间来回牺牲。先降 PD kp、加前馈/气弹簧、改控制结构，或者换更大电机。</p></div>
+      <span class="d-tag">physics first</span>
+    </div>
+    <div class="diag-item">
+      <span class="d-num">02</span>
+      <div><b>动作范围：动作有没有被 clamp？轮速目标够不够？</b><p>曾经把动作 clamp 到 ±1，轮速目标最大只有 10 rad/s，物理上就到不了 0.5 m/s。这不是策略笨，是动作空间写错了。先算一遍“动作上限 × 缩放”能到多少速度/力矩。</p></div>
+      <span class="d-tag">action space</span>
+    </div>
+    <div class="diag-item">
+      <span class="d-num">03</span>
+      <div><b>奖励分项：到底哪一项在主导？</b><p>把 att / leg / vx / yaw / height / penalty 分开记录。总奖励是加权和，某一项很大不代表它重要；可能是它的误差范围大、或者权重过高，把别的项压没了。</p></div>
+      <span class="d-tag">reward terms</span>
+    </div>
+    <div class="diag-item">
+      <span class="d-num">04</span>
+      <div><b>终止原因：高度、roll、pitch 哪个先触发？</b><p>如果总是 pitch 先超限，说明前后平衡没解决；如果总是 height 先超限，可能是腿长/高度环的问题；如果 roll 先超限，可能是左右腿不对称或差速耦合。</p></div>
+      <span class="d-tag">termination</span>
+    </div>
+    <div class="diag-item">
+      <span class="d-num">05</span>
+      <div><b>曲线形态：是收敛、周期摆动，还是发散？</b><p>不要只看均值。速度/姿态如果周期性摆动，可能是控制频率、延迟或 PD 参数问题；如果回报突然崩，可能是学习率太大、advantage 异常或某次更新把策略推到了坏区域。</p></div>
+      <span class="d-tag">curves</span>
+    </div>
+  </div>
+
+  <div class="redflags">
+    <div class="redflag"><b>回报 ↑，评估 ↓</b><span>典型的 reward hacking 或过拟合。回到固定指令评估，看速度、姿态、yaw 到底哪项变差。</span></div>
+    <div class="redflag"><b>len 一直卡在 24</b><span>每一轮刚开始就结束，或者根本没有回合完成。检查终止条件、reset 和日志统计方式。</span></div>
+    <div class="redflag"><b>entropy → 0</b><span>探索消失，策略过早锁死。可以调大 entropy_coef，或从更早的 checkpoint 续训。</span></div>
+    <div class="redflag"><b>vloss 突然爆炸</b><span>Critic 跟不上回报尺度，常见于学习率过大、奖励尺度突变或 batch 里极端样本太多。</span></div>
+  </div>
+
+  <h3 style="margin-top:32px">三个真实踩坑案例</h3>
+  <div class="case-study">
+    <div class="case">
+      <div class="c-tag">CASE 01 · 动作空间</div>
+      <b>“策略没错，动作空间错了”</b>
+      <p>动作 clamp 到 ±1，轮速目标最大 10 rad/s，物理上就到不了 0.5 m/s。先检查动作缩放和限幅，再怀疑网络。</p>
+    </div>
+    <div class="case">
+      <div class="c-tag">CASE 02 · 物理约束</div>
+      <b>15 N·m 下 77% 时间饱和</b>
+      <p>腿已经顶满，轮子只有 10% 时间工作。策略只能“腿直、后溜、pitch 5°”。这不是训练没收敛，是力矩上限约束。</p>
+    </div>
+    <div class="case">
+      <div class="c-tag">CASE 03 · 奖励漏洞</div>
+      <b>0.65 m/s 的代价是 yaw −0.32</b>
+      <p>v28 用左右轮差速“偷”速度，奖励看起来很高，方向却偏了。加差速正则后速度回落，但行为干净了。</p>
+    </div>
+  </div>
+
+  <div class="grid-2" style="margin-top:22px">
+    <div class="card">
+      <div class="card-kicker">Evaluation · 评估比训练日志更重要</div>
+      <h3>固定指令，量五个指标</h3>
+      <div class="table-wrap" style="margin-top:10px">
+        <table class="reward-table">
+          <thead><tr><th>指标</th><th>看什么</th></tr></thead>
+          <tbody>
+            <tr><td><b>速度 MAE</b></td><td class="why">实际 vx 和指令的平均绝对误差。比“能跑多快”更能说明跟踪能力。</td></tr>
+            <tr><td><b>yaw MAE</b></td><td class="why">转向跟踪误差。注意符号和零偏，别被“绝对值很小”骗了。</td></tr>
+            <tr><td><b>腿摆 p95</b></td><td class="why">95% 时间内的腿摆误差。比均值更能反映偶发的大摆。</td></tr>
+            <tr><td><b>pitch</b></td><td class="why">俯仰角。速度越高越容易变大，是“快”的主要代价。</td></tr>
+            <tr><td><b>摔倒 / 饱和</b></td><td class="why">摔倒次数，以及腿/轮力矩顶到限幅的时间比例。</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-kicker">Checklist · 每次实验后问自己</div>
+      <h3>5 个问题，避免“白跑”</h3>
+      <ul class="muted" style="font-size:12.5px;line-height:1.9;padding-left:18px;margin:10px 0 0">
+        <li>我这次只改了<strong>一个变量</strong>吗？</li>
+        <li>我用的指令范围和评估范围<strong>一致</strong>吗？</li>
+        <li>我看的是<strong>每步奖励</strong>还是总回报？</li>
+        <li>我选的是<strong>评估 best</strong>还是 last？</li>
+        <li>我有没有看<strong>力矩饱和</strong>和<strong>终止原因</strong>？</li>
+      </ul>
+      <div class="callout teal" style="margin:14px 0 0;padding:14px 16px">
+        <p style="font-size:12px">一条经验：<b>如果力矩饱和 &gt; 60%，先别调 RL，先调硬件/控制结构。</b>这是这个项目从 v11c 到 v21 学到的最贵的一课。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="section-divider"></div>
+
+<!-- ============================ CHAPTER 09 ============================ -->
+<section class="section reveal" id="practice" aria-labelledby="practiceTitle">
+  <div class="section-head">
+    <div class="section-num">09 / 动手</div>
+    <h2 id="practiceTitle">现在，轮到你跑一次了</h2>
+    <p class="lead">
+      下面这些命令都来自这个仓库。第一次先跑评估和回放，确认环境正常；
+      再从一个已有 checkpoint 续训，别一上来就从零训练 2000 轮。
+    </p>
+  </div>
+
+  <div class="callout blue" style="margin-top:0">
+    <div class="callout-title">先搞清楚：你现在在项目里的位置</div>
+    <p>项目已经从“能站住”走到“能按指令走 + 转向 + 调高度”的仿真策略。当前最佳是 <b>v37_100</b>；还没做的是系统的域随机化、复杂地形、完整步态和实机部署。所以你接下来要做的，不是从零训练 2000 轮，而是从最佳 checkpoint 续训、固定指令评估、一次只改一个变量。</p>
+  </div>
+
+  <div class="cmd-grid">
+    <div class="cmd-card">
+      <div class="cc-head"><b>0 · 激活环境 + 冒烟测试</b><button class="copy-btn" data-copy="source .venv/bin/activate
+python scripts/smoke_env.py --num-envs 8">复制</button></div>
+      <pre><span class="c"># 先确认 MUSA / MJWarp 能跑</span>
+source .venv/bin/activate
+python scripts/smoke_env.py --num-envs 8</pre>
+    </div>
+    <div class="cmd-card">
+      <div class="cc-head"><b>1 · 从零训练（示例）</b><button class="copy-btn" data-copy="python -m wheelleg_rl.train --full --num-envs 512 --iterations 300 --exp my_first_run --tb">复制</button></div>
+      <pre>python -m wheelleg_rl.train --full \
+  --num-envs 512 --iterations 300 \
+  --exp my_first_run --tb
+<span class="c"># 300 轮约 15–30 分钟；日志在 runs/my_first_run</span></pre>
+    </div>
+    <div class="cmd-card">
+      <div class="cc-head"><b>2 · 从 v37 续训（推荐）</b><button class="copy-btn" data-copy="python -m wheelleg_rl.train --full --num-envs 512 --iterations 300 --exp my_finetune --resume release/full_v37_model_100.pt --lr 1e-4 --entropy 0.01 --cmd-curriculum --tb">复制</button></div>
+      <pre>python -m wheelleg_rl.train --full \
+  --num-envs 512 --iterations 300 \
+  --exp my_finetune \
+  --resume release/full_v37_model_100.pt \
+  --lr 1e-4 --entropy 0.01 \
+  --cmd-curriculum --tb</pre>
+    </div>
+    <div class="cmd-card">
+      <div class="cc-head"><b>3 · 固定指令评估</b><button class="copy-btn" data-copy="python scripts/eval_policy.py --ckpt runs/full_v37/model_100.pt --vx 0.2 0.35 --yaw 0 0.3 --height 0.23 --warmup 25 --wheel-ff 0 --height-ff --height-lock --height-kp 10 --height-ki 3 --gas-torque 15 --tau-leg-max 20 --ref runs/lqr_ref/refs_h23.npz">复制</button></div>
+      <pre>python scripts/eval_policy.py \
+  --ckpt runs/full_v37/model_100.pt \
+  --vx 0.2 0.35 --yaw 0 0.3 --height 0.23 \
+  --warmup 25 \
+  --wheel-ff 0 --height-ff --height-lock \
+  --height-kp 10 --height-ki 3 \
+  --gas-torque 15 --tau-leg-max 20 \
+  --ref runs/lqr_ref/refs_h23.npz</pre>
+    </div>
+    <div class="cmd-card">
+      <div class="cc-head"><b>4 · 画训练曲线</b><button class="copy-btn" data-copy="python scripts/plot_training.py logs/train_full_v37.log --out runs/v37_curve.png">复制</button></div>
+      <pre>python scripts/plot_training.py \
+  logs/train_full_v37.log \
+  --out runs/v37_curve.png</pre>
+    </div>
+    <div class="cmd-card">
+      <div class="cc-head"><b>5 · 渲染回放</b><button class="copy-btn" data-copy="python scripts/render_full.py --ckpt runs/full_v37/model_100.pt --out runs/v37_play.mp4 --vx 0.35 --yaw 0.3 --height 0.23 --height-ff --height-lock --height-kp 10 --height-ki 3 --gas-torque 15 --wheel-ff 0 --steps 500">复制</button></div>
+      <pre>python scripts/render_full.py \
+  --ckpt runs/full_v37/model_100.pt \
+  --out runs/v37_play.mp4 \
+  --vx 0.35 --yaw 0.3 --height 0.23 \
+  --height-ff --height-lock \
+  --height-kp 10 --height-ki 3 \
+  --gas-torque 15 --wheel-ff 0 --steps 500</pre>
+    </div>
+  </div>
+
+  <p class="muted" style="font-size:11px;line-height:1.6;margin:12px 0 0">
+    说明：v37 本身是从 v36_150 以 lr 2e-5 续训 300 轮；上面的命令是给你练手的模板，不是逐字复现。换学习率/课程前，先把评估命令跑通。
+  </p>
+
+  <div class="notes">
+    <div class="note-card"><b>先评估，再训练</b><p>确认 checkpoint、动作维度、height-lock、gas-torque 都对，再去跑长时间训练。否则可能白跑几小时。</p></div>
+    <div class="note-card"><b>一次只改一个变量</b><p>学习率、奖励权重、课程范围、随机种子，一次只动一个。否则结果变好/变坏都不知道为什么。</p></div>
+    <div class="note-card"><b>每 50 轮看一次评估</b><p>训练日志只告诉你“活得更久”。固定指令评估才告诉你“走得更好”。用 <span class="mono">model_xxx.pt</span> 逐个比。</p></div>
+  </div>
+
+  <h3 style="margin-top:36px">最后，做 4 道题检查一下</h3>
+  <div class="quiz" id="quiz">
+    <div class="quiz-q" data-answer="1">
+      <div class="qq-head"><span class="qq-num">01</span><h4>策略网络输出的 6 维动作，直接是什么？</h4></div>
+      <div class="quiz-options">
+        <button class="quiz-option" data-opt="0">A. 6 个关节的力矩</button>
+        <button class="quiz-option" data-opt="1">B. 4 个腿部位置目标 + 2 个轮速目标</button>
+        <button class="quiz-option" data-opt="2">C. 6 个电机的电压</button>
+      </div>
+      <div class="quiz-feedback"><b>答案 B。</b>动作先变成目标，再由 PD 控制器转成力矩并限幅。把“动作”当成“力矩”是读日志时最常见的误解。</div>
+    </div>
+
+    <div class="quiz-q" data-answer="1">
+      <div class="qq-head"><span class="qq-num">02</span><h4>v37 的总回报是 25,000，v17 是 15,000。能直接说 v37 好 67% 吗？</h4></div>
+      <div class="quiz-options">
+        <button class="quiz-option" data-opt="0">A. 能，回报越高策略越好</button>
+        <button class="quiz-option" data-opt="1">B. 不能，奖励权重和回合长度不同，绝对值不可比</button>
+        <button class="quiz-option" data-opt="2">C. 能，因为 v37 训练轮数更多</button>
+      </div>
+      <div class="quiz-feedback"><b>答案 B。</b>奖励是加权和，改一个权重就会改变总分尺度。跨版本要比固定指令下的速度、姿态、yaw、摔倒和饱和率。</div>
+    </div>
+
+    <div class="quiz-q" data-answer="2">
+      <div class="qq-head"><span class="qq-num">03</span><h4>腿部力矩 77% 的时间都顶在 ±15 N·m，最先应该做什么？</h4></div>
+      <div class="quiz-options">
+        <button class="quiz-option" data-opt="0">A. 把网络从 512 加到 1024</button>
+        <button class="quiz-option" data-opt="1">B. 把训练轮数从 300 加到 3000</button>
+        <button class="quiz-option" data-opt="2">C. 检查物理约束 / 控制结构，比如力矩上限、气弹簧、PD 和前馈</button>
+      </div>
+      <div class="quiz-feedback"><b>答案 C。</b>饱和率这么高，说明可行域可能已经空了。继续加网络或加轮数，只是在更慢地找一个不存在的解。</div>
+    </div>
+
+    <div class="quiz-q" data-answer="1">
+      <div class="qq-head"><span class="qq-num">04</span><h4>v37 训练了 300 轮，为什么最终发布的是 model_100？</h4></div>
+      <div class="quiz-options">
+        <button class="quiz-option" data-opt="0">A. 因为 100 是最后一次保存</button>
+        <button class="quiz-option" data-opt="1">B. 因为按固定指令评估，model_100 最好；后段出现退化</button>
+        <button class="quiz-option" data-opt="2">C. 因为 100 轮最省电</button>
+      </div>
+      <div class="quiz-feedback"><b>答案 B。</b>PPO 不保证单调变好。项目每 50 轮存 checkpoint，再用固定指令评估选 best，而不是拿 last.pt。</div>
+    </div>
+  </div>
+
+  <h3 style="margin-top:36px">术语速查</h3>
+  <div class="glossary">
+    <details class="gloss"><summary>策略 π / Actor</summary><div class="g-body">输入观测，输出动作分布的神经网络。<b>它就是在“做决定”的那个东西。</b></div></details>
+    <details class="gloss"><summary>Critic / 价值函数</summary><div class="g-body">输入观测，预测未来累计回报。它不控制机器人，只帮 PPO 判断“这个动作比预期好多少”。</div></details>
+    <details class="gloss"><summary>Rollout / 采样</summary><div class="g-body">用当前策略在环境里跑一段，收集 <b>(o, a, r, o')</b>。一次迭代采样 24 步 × 512 环境。</div></details>
+    <details class="gloss"><summary>Transition / 转移</summary><div class="g-body">一条经验：在状态 o 做动作 a，得到奖励 r，进入 o'。512×24 = 12,288 条/迭代。</div></details>
+    <details class="gloss"><summary>Return / 回报</summary><div class="g-body">从某一时刻开始，未来奖励的累计和（通常带折扣）。日志里的 <b>rew</b> 是一个回合的总回报。</div></details>
+    <details class="gloss"><summary>Discount γ / 折扣因子</summary><div class="g-body">未来奖励的折扣。γ=0.99 表示 100 步后的奖励大约只剩 0.37 的权重。<b>越远越不确定，所以打折。</b></div></details>
+    <details class="gloss"><summary>Advantage / 优势</summary><div class="g-body">实际回报减去 Critic 预期。正数表示“比平均好”，负数表示“比平均差”。PPO 用它决定提高还是降低动作概率。</div></details>
+    <details class="gloss"><summary>GAE</summary><div class="g-body">广义优势估计。把多步的时序差分误差按 λ 加权，兼顾偏差和方差。本项目 γ=0.99，λ=0.95。</div></details>
+    <details class="gloss"><summary>PPO Clip</summary><div class="g-body">限制新旧策略概率比在 [0.8, 1.2] 附近，防止一次更新把策略改崩。<b>“小步快跑”的保险丝。</b></div></details>
+    <details class="gloss"><summary>Entropy / 熵</summary><div class="g-body">衡量动作分布的随机性。熵高 = 还在探索；熵低 = 策略越来越确定。训练时加熵奖励，防止过早锁死。</div></details>
+    <details class="gloss"><summary>Checkpoint</summary><div class="g-body">训练中保存的权重文件，如 <b>model_100.pt</b>。每 50 轮存一次，评估后选 best，不要盲目用 last。</div></details>
+    <details class="gloss"><summary>Curriculum / 课程</summary><div class="g-body">先学简单的（低速、小转向），再逐步加难。像上学一样，先算术再微积分。</div></details>
+    <details class="gloss"><summary>Warm start / 续训</summary><div class="g-body">从已有 checkpoint 继续训练，而不是从随机权重开始。通常配更低的学习率，避免把已学会的技能冲掉。</div></details>
+    <details class="gloss"><summary>Domain randomization / 域随机化</summary><div class="g-body">训练时随机化质量、摩擦、延迟、噪声等，让策略对现实差异更鲁棒。本项目还没系统接入，是 sim2real 的风险点。</div></details>
+    <details class="gloss"><summary>Sim2real</summary><div class="g-body">把仿真里训练的策略部署到实机。难点是仿真与现实不一致：接触、摩擦、延迟、传感器噪声、电机饱和。</div></details>
+    <details class="gloss"><summary>Stage A / C</summary><div class="g-body">项目的学习阶段命名：Stage A 用 LQR 老师做行为克隆（BC）；Stage C 改为“参考轨迹跟踪”——只把老师的 vx / 腿摆等轨迹作为奖励参考，让 PPO 在 MJWarp 里自己学控制。</div></details>
+    <details class="gloss"><summary>BC / 行为克隆</summary><div class="g-body">把老师的状态-动作数据当作监督学习标签，让策略模仿老师。这个项目试过：同仿真器能复现，跨仿真器动作克隆不成立，后来改用参考轨迹跟踪。</div></details>
+    <details class="gloss"><summary>LQR / 老师</summary><div class="g-body">线性二次调节器，一种经典控制方法：用模型和二次代价算出反馈增益。这个项目用 LQR 产生“会站立/能走”的参考轨迹，再让 PPO 去跟踪，而不是直接克隆动作。</div></details>
+    <details class="gloss"><summary>ELU / 激活函数</summary><div class="g-body">每层之间的非线性变换。没有它，多层网络在数学上等价于一层线性变换；ELU 是其中一种平滑的激活函数。</div></details>
+    <details class="gloss"><summary>MuJoCo Warp / MJWarp</summary><div class="g-body">MuJoCo 物理引擎的 GPU 并行版本，基于 NVIDIA Warp；这个项目用的是 Moore Threads 的 MUSA 移植，所以能在 S4000 上跑。</div></details>
+    <details class="gloss"><summary>MUSA</summary><div class="g-body">摩尔线程的 GPU 计算平台，作用类似 NVIDIA 的 CUDA。S4000 不支持 CUDA，所以训练栈从 Isaac Sim 换成了 MuJoCo Warp MUSA。</div></details>
+    <details class="gloss"><summary>全保真模型</summary><div class="g-body">保留 37 个刚体、五连杆闭链和 20 个碰撞网格的模型；比“腿是一根棍子”的简化模型更接近实机，但仿真更慢。</div></details>
+    <details class="gloss"><summary>Action space / 动作空间</summary><div class="g-body">策略能输出的所有动作的集合。动作缩放、限幅、目标类型（位置/速度/力矩）都属于动作空间设计。</div></details>
+  </div>
+
+  <h3 style="margin-top:36px">带走这 6 句话</h3>
+  <div class="grid-3" style="margin-top:14px">
+    <div class="card flat"><div class="card-kicker">01 · 观测</div><p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">观测是机器人的仪表盘：指令 + 姿态 + 关节 + 上一帧动作。它没看到的，就不能指望它学会。</p></div>
+    <div class="card flat"><div class="card-kicker">02 · 动作</div><p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">动作是目标，不是力矩。PD 才把目标翻译成力矩，物理约束再把它截断。</p></div>
+    <div class="card flat"><div class="card-kicker">03 · 奖励</div><p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">奖励是任务说明书。你奖励什么，它就成为什么；你没惩罚的漏洞，它就会钻。</p></div>
+    <div class="card flat"><div class="card-kicker">04 · PPO</div><p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">PPO 用 advantage 判断好坏，用 clip 限制步长。它不保证单调变好，所以要看评估。</p></div>
+    <div class="card flat"><div class="card-kicker">05 · 物理</div><p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">先修可行域，再调算法。力矩饱和、动作范围、闭链约束，往往比网络大小更决定成败。</p></div>
+    <div class="card flat"><div class="card-kicker">06 · 选点</div><p class="muted" style="font-size:12.5px;line-height:1.65;margin:0">每 50 轮存 checkpoint，用固定指令评估选 best。训练轮数多，不等于最后一份权重最好。</p></div>
+  </div>
+
+  <div class="final-quote">
+    <div class="fq-mark">“</div>
+    <blockquote>强化学习不是让机器人变聪明，<br>而是把你想要的东西，<em>写成一个它能优化的数字。</em></blockquote>
+    <p>所以，调 RL 的第一步不是调网络，而是想清楚：你到底希望它学会什么？哪些指标不能牺牲？哪些物理约束是硬边界？想清楚这些，PPO 才有意义。</p>
+  </div>
+</section>
+
+</main>
+
+<!-- ============================ FOOTER ============================ -->
+<footer class="footer">
+  <div class="footer-top">
+    <div class="footer-brand">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none">
+          <circle cx="7" cy="18" r="3.2" stroke="#5eead4" stroke-width="1.6"/>
+          <circle cx="17" cy="18" r="3.2" stroke="#5eead4" stroke-width="1.6"/>
+          <path d="M7 14.8V9.5c0-2 1.6-3.5 3.5-3.5h3C15.4 6 17 7.5 17 9.5v5.3" stroke="#fdba74" stroke-width="1.6" stroke-linecap="round"/>
+        </svg>
+      </span>
+      <span>WHEELLEG · RL 训练原理课</span>
+    </div>
+    <div class="footer-links">
+      <a href="#top">回到顶部</a>
+      <a href="#loop">从直觉开始</a>
+      <a href="#practice">动手实验</a>
+    </div>
+  </div>
+
+  <div class="code-map" aria-label="代码地图">
+    <a href="../wheelleg_rl/full_env.py"><b>full_env.py</b>观测 / 动作 / 奖励</a>
+    <a href="../wheelleg_rl/train.py"><b>train.py</b>训练循环 / 课程</a>
+    <a href="../wheelleg_rl/ppo.py"><b>ppo.py</b>Actor-Critic / GAE</a>
+    <a href="../wheelleg_rl/config.py"><b>config.py</b>默认参数</a>
+    <a href="rl_training_guide.md"><b>rl_training_guide.md</b>原理解读</a>
+    <a href="../README.md"><b>README.md</b>版本记录</a>
+    <a href="../logs/train_full_v37.log"><b>train_full_v37.log</b>真实日志</a>
+    <a href="../release/full_v37_5bar.mp4"><b>full_v37_5bar.mp4</b>回放视频</a>
+    <a href="stage_a_bc.md"><b>stage_a_bc.md</b>BC 实验记录</a>
+  </div>
+
+  <div class="footer-note">
+    本页是面向新手的教学整理，不是官方文档。文中数字来自 <span class="mono">wheelleg_rl/</span> 代码、
+    <span class="mono">docs/rl_training_guide.md</span>、<span class="mono">README.md</span> 和
+    <span class="mono">logs/train_full_v37.log</span>；如代码更新，以代码为准。
+    页面不依赖任何外部 CDN，双击即可离线阅读。最后更新：2026-12-11。
+  </div>
+</footer>
+
+<button class="to-top" id="toTop" type="button" aria-label="回到顶部">
+  <svg viewBox="0 0 24 24" fill="none"><path d="M12 19V5M6 11l6-6 6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+</button>
+
+<script>
+(function () {
+  'use strict';
+
+  const $ = (sel, root) => (root || document).querySelector(sel);
+  const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /* ============================================================
+     1. Top bar progress + scrollspy + back to top
+     ============================================================ */
+  const progressBar = $('#progressBar');
+  const toTop = $('#toTop');
+  const navLinks = $$('.nav-links a');
+  const pageSections = $$('main section[id]');
+  let scrollTicking = false;
+
+  function onScroll() {
+    const y = window.scrollY || document.documentElement.scrollTop;
+    const max = document.documentElement.scrollHeight - window.innerHeight;
+    if (progressBar) progressBar.style.width = (max > 0 ? clamp((y / max) * 100, 0, 100) : 0) + '%';
+    let current = '';
+    pageSections.forEach((s) => {
+      if (s.offsetTop - 150 <= y) current = s.id;
+    });
+    navLinks.forEach((a) => a.classList.toggle('active', a.getAttribute('href') === '#' + current));
+    if (toTop) toTop.classList.toggle('show', y > 650);
+    scrollTicking = false;
+  }
+
+  window.addEventListener('scroll', () => {
+    if (!scrollTicking) {
+      requestAnimationFrame(onScroll);
+      scrollTicking = true;
+    }
+  }, { passive: true });
+  onScroll();
+
+  if (toTop) {
+    toTop.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+    });
+  }
+
+  /* ============================================================
+     2. Reveal on scroll
+     ============================================================ */
+  const revealEls = $$('.reveal');
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.08, rootMargin: '0px 0px -30px 0px' });
+    revealEls.forEach((el) => io.observe(el));
+  } else {
+    revealEls.forEach((el) => el.classList.add('in'));
+  }
+
+  /* ============================================================
+     3. Hero video click to pause / play
+     ============================================================ */
+  const heroVideo = $('#heroVideo');
+  if (heroVideo) {
+    heroVideo.addEventListener('click', () => {
+      if (heroVideo.paused) {
+        const attempt = heroVideo.play();
+        if (attempt && attempt.catch) attempt.catch(() => {});
+      } else {
+        heroVideo.pause();
+      }
+    });
+  }
+
+  /* ============================================================
+     4. RL loop diagram
+     ============================================================ */
+  const LOOP_DATA = {
+    obs: {
+      index: 0,
+      eyebrow: 'Step 1 / Observation',
+      title: '观测：它现在看到了什么？',
+      body: '机器人每个控制周期会收到 <strong>30 个数字</strong>：速度指令、目标高度、机身角速度、重力方向、关节角度、关节速度、上一帧动作、腿摆角误差。你可以把它想成“仪表盘 + 本体感觉”。它不知道“什么是走路”，只知道这些数字现在长什么样。',
+      facts: ['<b>30</b> 维观测', '<b>50 Hz</b> 更新一次', '包含指令与本体感觉']
+    },
+    policy: {
+      index: 1,
+      eyebrow: 'Step 2 / Policy',
+      title: '策略：神经网络来做决定',
+      body: '策略是一个多层感知机（MLP）：输入 30 维观测，输出 6 维动作的<strong>均值</strong>和一个可学习的<strong>标准差</strong>。训练时从分布里采样动作，部署时用均值。它就是这个机器人的“大脑”。',
+      facts: ['<b>30 → 512 → 256 → 128 → 6</b>', '训练时采样，部署时用均值', '标准差初始 0.3']
+    },
+    action: {
+      index: 2,
+      eyebrow: 'Step 3 / Action',
+      title: '动作：6 个目标，不是 6 个力矩',
+      body: '4 个腿部动作变成关节位置目标（缩放 0.5 rad），2 个轮子动作变成轮速目标（缩放 10 rad/s）。PD 控制器再把目标转成力矩，并硬性限幅：腿 ±20 N·m，轮 ±5.6 N·m。',
+      facts: ['<b>4</b> 个腿目标 + <b>2</b> 个轮速目标', '<b>50 Hz</b> 控制', 'PD 再转力矩']
+    },
+    physics: {
+      index: 3,
+      eyebrow: 'Step 4 / Physics',
+      title: '物理世界：MuJoCo Warp 推进一步',
+      body: '一个策略动作会保持 4 个物理子步，每步 5 ms，所以物理引擎跑 200 Hz。512 个环境并行，每个环境都有自己的指令、姿态和随机种子。物理引擎负责算接触、闭链约束、气弹簧和所有刚体运动。',
+      facts: ['<b>4 × 5 ms</b> 物理子步', '<b>200 Hz</b> 物理频率', '<b>512</b> 个世界并行']
+    },
+    reward: {
+      index: 4,
+      eyebrow: 'Step 5 / Reward',
+      title: '奖励：这一步做得好不好？',
+      body: '奖励是一个加权和：活着、姿态、腿摆、速度、yaw、高度、LQR 参考，再减去各种惩罚。它被压缩成一个数，交给 PPO。机器人不知道“为什么”，它只知道“这个数越大越好”。',
+      facts: ['<b>1</b> 个数 / 步', '正项 + 惩罚项', '<b>1000</b> 步累计成回合回报']
+    }
+  };
+
+  const loopNodes = $$('.loop-node');
+  function setLoop(key) {
+    const data = LOOP_DATA[key];
+    if (!data) return;
+    loopNodes.forEach((node) => {
+      const on = node.dataset.loop === key;
+      node.classList.toggle('active', on);
+      node.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const eyebrow = $('#loopEyebrow');
+    const title = $('#loopTitleSmall');
+    const body = $('#loopBody');
+    const facts = $('#loopFacts');
+    if (eyebrow) eyebrow.textContent = data.eyebrow;
+    if (title) title.textContent = data.title;
+    if (body) body.innerHTML = data.body;
+    if (facts) facts.innerHTML = data.facts.map((f) => '<span class="fact">' + f + '</span>').join('');
+    $$('#loopDots i').forEach((dot, i) => dot.classList.toggle('on', i <= data.index));
+  }
+  loopNodes.forEach((node) => node.addEventListener('click', () => setLoop(node.dataset.loop)));
+  setLoop('obs');
+
+  /* ============================================================
+     5. Anatomy hotspot / list
+     ============================================================ */
+  const anatomyItems = $$('.anatomy-item');
+  const hotspots = $$('.hotspot');
+  function setAnatomy(key) {
+    anatomyItems.forEach((el) => el.classList.toggle('active', el.dataset.anatomy === key));
+    hotspots.forEach((el) => {
+      const on = el.dataset.anatomy === key;
+      el.classList.toggle('active', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+  Array.from(anatomyItems).concat(Array.from(hotspots)).forEach((el) => {
+    el.addEventListener('click', () => setAnatomy(el.dataset.anatomy));
+    el.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        setAnatomy(el.dataset.anatomy);
+      }
+    });
+  });
+  setAnatomy('body');
+
+  /* ============================================================
+     6. Observation bar
+     ============================================================ */
+  const OBS_DATA = {
+    cmd: {
+      name: '速度 / 转向 / 高度指令',
+      dim: '3 维',
+      color: '#e2602f',
+      desc: '<b>[vx_cmd, 0, yaw_cmd]</b>：告诉我“想走多快、想转多快”。第三个数是高度指令，单独占 1 维，并且乘了 5，让数值量级接近其他输入。这是每个回合 reset 时随机采样的。'
+    },
+    height: {
+      name: '高度指令',
+      dim: '1 维',
+      color: '#d99b1d',
+      desc: '<b>height_cmd × 5</b>：目标机身高度。乘 5 是输入缩放，不是物理量变化。0.23 m 的指令会变成 1.15，和其他输入的数量级更接近。'
+    },
+    angvel: {
+      name: '机身角速度',
+      dim: '3 维',
+      color: '#2f6fe0',
+      desc: '<b>root_ang_vel_b</b>：机体系下的 roll / pitch / yaw 角速度。它告诉策略“我现在转得多快”，是保持平衡和转向的关键反馈。'
+    },
+    grav: {
+      name: '重力投影',
+      dim: '3 维',
+      color: '#5b5bd6',
+      desc: '<b>projected_gravity_b</b>：重力方向在机体系下的 3 个分量。它编码了 roll / pitch，相当于“闭着眼也知道头有没有歪”。比欧拉角更平滑，没有 ±180° 跳变。'
+    },
+    joint: {
+      name: '关节位置',
+      dim: '6 维',
+      color: '#0e7c72',
+      desc: '<b>joint_pos</b>：4 个腿关节 + 2 个轮子的角度。这是机器人对自己身体姿态的本体感觉；没有它，策略不知道腿伸到哪了。'
+    },
+    jvel: {
+      name: '腿部关节速度',
+      dim: '4 维',
+      color: '#169c8e',
+      desc: '<b>joint_vel_leg × 0.1</b>：4 个腿部关节的角速度。乘 0.1 是输入缩放，让数值不要太大。它帮助策略判断“腿是在伸还是在收”。'
+    },
+    wvel: {
+      name: '轮子速度',
+      dim: '2 维',
+      color: '#127f74',
+      desc: '<b>joint_vel_wheel × 0.1</b>：左右轮的角速度。乘 0.1 是输入缩放。策略需要它来判断轮子是否打滑、是否已经达到目标速度。'
+    },
+    aact: {
+      name: '上一帧动作',
+      dim: '6 维',
+      color: '#7b5ea7',
+      desc: '<b>prev_action</b>：上一帧策略输出的 6 个数。它让策略知道“我刚才做了什么”，减少抖动，也让动作变化率惩罚有依据。'
+    },
+    leg: {
+      name: '腿摆角误差',
+      dim: '2 维',
+      color: '#b54a63',
+      desc: '<b>leg_angle_error</b>：左右虚拟腿摆角减去 trim。五连杆的“虚拟腿”角度不是直接的关节角，而是机身与轮心的几何关系。LQR 老师也直接用这个量。'
+    }
+  };
+
+  const obsSegs = $$('.obs-seg');
+  function setObs(key) {
+    const data = OBS_DATA[key];
+    if (!data) return;
+    obsSegs.forEach((seg) => {
+      const on = seg.dataset.obs === key;
+      seg.classList.toggle('active', on);
+      seg.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    const swatch = $('#obsSwatch');
+    const name = $('#obsName');
+    const dim = $('#obsDim');
+    const desc = $('#obsDesc');
+    if (swatch) swatch.style.background = data.color;
+    if (name) name.textContent = data.name;
+    if (dim) dim.textContent = data.dim;
+    if (desc) desc.innerHTML = data.desc;
+  }
+  obsSegs.forEach((seg) => {
+    seg.addEventListener('click', () => setObs(seg.dataset.obs));
+    seg.addEventListener('mouseenter', () => setObs(seg.dataset.obs));
+    seg.addEventListener('focus', () => setObs(seg.dataset.obs));
+  });
+  setObs('cmd');
+
+  /* ============================================================
+     7. Action decoder
+     ============================================================ */
+  const legInputs = [0, 1, 2, 3].map((i) => $('#leg' + i));
+  const wheelInputs = ['wheelL', 'wheelR'].map((id) => $('#' + id));
+
+  function updateAction() {
+    legInputs.forEach((input, i) => {
+      if (!input) return;
+      const action = parseFloat(input.value);
+      const rad = 0.5 * action;
+      const out = $('#outLeg' + i);
+      if (out) out.textContent = rad.toFixed(2) + ' rad';
+    });
+    wheelInputs.forEach((input, i) => {
+      if (!input) return;
+      const action = parseFloat(input.value);
+      const wheelSpeed = 10 * action;
+      const out = i === 0 ? $('#outWheelL') : $('#outWheelR');
+      if (out) out.textContent = wheelSpeed.toFixed(1) + ' rad/s';
+    });
+  }
+
+  Array.from(legInputs).concat(Array.from(wheelInputs)).forEach((input) => {
+    if (input) input.addEventListener('input', updateAction);
+  });
+
+  const PRESETS = {
+    stand: [0, 0, 0, 0, 0, 0],
+    forward: [0, 0, 0, 0, 0.5, 0.5],
+    left: [0, 0, 0, 0, 0.8, 0.2],
+    right: [0, 0, 0, 0, 0.2, 0.8]
+  };
+  $$('.cmd-chip[data-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = PRESETS[btn.dataset.preset];
+      if (!preset) return;
+      legInputs.forEach((input, i) => { if (input) input.value = preset[i]; });
+      wheelInputs.forEach((input, i) => { if (input) input.value = preset[4 + i]; });
+      updateAction();
+    });
+  });
+  updateAction();
+
+  /* ============================================================
+     8. Reward lab
+     ============================================================ */
+  const REWARD_SCEN = {
+    speed: { label: '速度', unit: 'm/s', max: 0.6, sigma: 0.25, weight: 0.5, color: '#ef5b2a', decimals: 2, name: '速度误差' },
+    att: { label: '姿态', unit: 'rad', max: 0.4, sigma: 0.01, weight: 4.5, color: '#0e7c72', decimals: 2, name: 'roll / pitch 误差' },
+    leg: { label: '腿摆', unit: 'rad', max: 0.6, sigma: 0.1, weight: 2.0, color: '#2f5fe0', decimals: 2, name: '腿摆误差' },
+    height: { label: '高度', unit: 'm', max: 0.05, sigma: 0.0025, weight: 0.3, color: '#e6a700', decimals: 3, name: '高度误差' }
+  };
+  let rewardScene = 'speed';
+
+  function hexAlpha(hex, alpha) {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.substring(0, 2), 16);
+    const g = parseInt(h.substring(2, 4), 16);
+    const b = parseInt(h.substring(4, 6), 16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + alpha + ')';
+  }
+
+  function rewardState() {
+    const scene = REWARD_SCEN[rewardScene];
+    const percent = parseFloat($('#rewardError').value) / 100;
+    const error = percent * scene.max;
+    const multiplier = parseFloat($('#rewardSigma').value);
+    const sigma = scene.sigma * multiplier;
+    const value = Math.exp(-(error * error) / sigma);
+    return { scene, error, multiplier, sigma, value };
+  }
+
+  function updateRewardLabels() {
+    const { scene, error, multiplier, sigma, value } = rewardState();
+    const errorLabel = $('#rewardErrorLabel');
+    const sigmaLabel = $('#rewardSigmaLabel');
+    const valueEl = $('#rewardValue');
+    const formulaEl = $('#rewardFormulaText');
+    const weightedEl = $('#rewardWeighted');
+    if (errorLabel) errorLabel.textContent = error.toFixed(scene.decimals) + ' ' + scene.unit;
+    if (sigmaLabel) sigmaLabel.textContent = multiplier.toFixed(2) + '×';
+    if (valueEl) valueEl.textContent = value.toFixed(2);
+    if (formulaEl) formulaEl.textContent = 'exp(-' + error.toFixed(scene.decimals) + '² / ' + sigma.toFixed(4) + ') = ' + value.toFixed(2);
+    if (weightedEl) weightedEl.textContent = '加权奖励 = ' + scene.weight.toFixed(1) + ' × ' + value.toFixed(2) + ' = ' + (scene.weight * value).toFixed(2);
+  }
+
+  function drawReward() {
+    const canvas = $('#rewardCanvas');
+    if (!canvas) return;
+    const wrap = canvas.parentElement;
+    const W = Math.max(280, wrap.clientWidth);
+    const H = 280;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const pad = { l: 46, r: 18, t: 20, b: 38 };
+    const x0 = pad.l;
+    const x1 = W - pad.r;
+    const y0 = H - pad.b;
+    const y1 = pad.t;
+    const { scene, error, sigma, value } = rewardState();
+    const xMax = scene.max;
+    const xOf = (v) => x0 + (v / xMax) * (x1 - x0);
+    const yOf = (v) => y0 - v * (y0 - y1);
+
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textBaseline = 'middle';
+
+    // grid
+    ctx.strokeStyle = '#e3ded2';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = y0 - (i / 4) * (y0 - y1);
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+      ctx.stroke();
+      ctx.fillStyle = '#8a94a6';
+      ctx.textAlign = 'right';
+      ctx.fillText((i / 4).toFixed(2), x0 - 8, y);
+    }
+    for (let i = 0; i <= 4; i++) {
+      const x = x0 + (i / 4) * (x1 - x0);
+      ctx.beginPath();
+      ctx.moveTo(x, y1);
+      ctx.lineTo(x, y0);
+      ctx.stroke();
+      ctx.fillStyle = '#8a94a6';
+      ctx.textAlign = 'center';
+      const tick = (xMax * i) / 4;
+      ctx.fillText(tick.toFixed(scene.max < 0.1 ? 3 : 2), x, y0 + 14);
+    }
+    ctx.strokeStyle = '#b9b1a2';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y0);
+    ctx.stroke();
+
+    // fill
+    ctx.beginPath();
+    ctx.moveTo(xOf(0), yOf(0));
+    for (let i = 0; i <= 120; i++) {
+      const x = (xMax * i) / 120;
+      ctx.lineTo(xOf(x), yOf(Math.exp(-(x * x) / sigma)));
+    }
+    ctx.lineTo(xOf(xMax), yOf(0));
+    ctx.closePath();
+    ctx.fillStyle = hexAlpha(scene.color, 0.1);
+    ctx.fill();
+
+    // curve
+    ctx.beginPath();
+    for (let i = 0; i <= 120; i++) {
+      const x = (xMax * i) / 120;
+      const y = Math.exp(-(x * x) / sigma);
+      if (i === 0) ctx.moveTo(xOf(x), yOf(y));
+      else ctx.lineTo(xOf(x), yOf(y));
+    }
+    ctx.strokeStyle = scene.color;
+    ctx.lineWidth = 2.5;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // marker
+    const mx = xOf(error);
+    const my = yOf(value);
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = 'rgba(17,24,39,.25)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(mx, y0);
+    ctx.lineTo(mx, my);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(mx, my, 6, 0, Math.PI * 2);
+    ctx.fillStyle = scene.color;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(mx, my, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+
+    // labels
+    ctx.fillStyle = '#5f6b7c';
+    ctx.textAlign = 'left';
+    ctx.fillText(scene.name + ' e', x0, H - 8);
+    ctx.save();
+    ctx.translate(12, (y0 + y1) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('奖励系数', 0, 0);
+    ctx.restore();
+
+    // value tag
+    const tag = value.toFixed(2);
+    ctx.font = 'bold 11px ui-monospace, monospace';
+    const tw = ctx.measureText(tag).width + 14;
+    let tagX = mx + 10;
+    if (tagX + tw > x1) tagX = mx - 10 - tw;
+    ctx.fillStyle = 'rgba(255,253,248,.92)';
+    ctx.strokeStyle = hexAlpha(scene.color, 0.4);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.rect(tagX, my - 12, tw, 22);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = scene.color;
+    ctx.textAlign = 'center';
+    ctx.fillText(tag, tagX + tw / 2, my - 1);
+  }
+
+  const rewardError = $('#rewardError');
+  const rewardSigma = $('#rewardSigma');
+  if (rewardError) {
+    rewardError.addEventListener('input', () => {
+      updateRewardLabels();
+      drawReward();
+    });
+  }
+  if (rewardSigma) {
+    rewardSigma.addEventListener('input', () => {
+      updateRewardLabels();
+      drawReward();
+    });
+  }
+  $$('.scenario-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      rewardScene = tab.dataset.scenario;
+      $$('.scenario-tab').forEach((t) => {
+        const on = t === tab;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      if (rewardError) rewardError.value = 40;
+      if (rewardSigma) rewardSigma.value = 1;
+      updateRewardLabels();
+      drawReward();
+    });
+  });
+  updateRewardLabels();
+  drawReward();
+
+  /* ============================================================
+     9. PPO clip lab
+     ============================================================ */
+  let clipAdvantage = 1;
+
+  function drawClip() {
+    const canvas = $('#clipCanvas');
+    if (!canvas) return;
+    const wrap = canvas.parentElement;
+    const W = Math.max(280, wrap.clientWidth);
+    const H = 270;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const pad = { l: 42, r: 16, t: 18, b: 34 };
+    const x0 = pad.l;
+    const x1 = W - pad.r;
+    const y0 = H - pad.b;
+    const y1 = pad.t;
+    const ratio = parseFloat($('#ratioSlider').value);
+    const adv = clipAdvantage;
+    const yMax = 2.2;
+    const xOf = (v) => x0 + (v / 2) * (x1 - x0);
+    const yOf = (v) => (y0 + y1) / 2 - (v / yMax) * ((y0 - y1) / 2);
+
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textBaseline = 'middle';
+
+    // clip zone
+    ctx.fillStyle = 'rgba(14,124,114,.08)';
+    ctx.fillRect(xOf(0.8), y1, xOf(1.2) - xOf(0.8), y0 - y1);
+    ctx.fillStyle = 'rgba(14,124,114,.75)';
+    ctx.textAlign = 'center';
+    ctx.fillText('安全区 0.8–1.2', (xOf(0.8) + xOf(1.2)) / 2, y1 + 10);
+
+    // grid
+    ctx.strokeStyle = '#e3ded2';
+    ctx.lineWidth = 1;
+    for (let i = -2; i <= 2; i++) {
+      const y = yOf(i);
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+      ctx.stroke();
+      ctx.fillStyle = '#8a94a6';
+      ctx.textAlign = 'right';
+      ctx.fillText(String(i), x0 - 8, y);
+    }
+    for (let i = 0; i <= 4; i++) {
+      const x = x0 + (i / 4) * (x1 - x0);
+      ctx.beginPath();
+      ctx.moveTo(x, y1);
+      ctx.lineTo(x, y0);
+      ctx.stroke();
+      ctx.fillStyle = '#8a94a6';
+      ctx.textAlign = 'center';
+      ctx.fillText((i / 4 * 2).toFixed(1), x, y0 + 14);
+    }
+
+    // zero line
+    ctx.strokeStyle = '#b9b1a2';
+    ctx.beginPath();
+    ctx.moveTo(x0, yOf(0));
+    ctx.lineTo(x1, yOf(0));
+    ctx.stroke();
+
+    // unclipped dashed
+    ctx.beginPath();
+    ctx.moveTo(xOf(0), yOf(0));
+    ctx.lineTo(xOf(2), yOf(2 * adv));
+    ctx.setLineDash([5, 5]);
+    ctx.strokeStyle = '#9aa4b5';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // clipped solid
+    ctx.beginPath();
+    for (let i = 0; i <= 160; i++) {
+      const r = (2 * i) / 160;
+      const surrogate = Math.min(r * adv, clamp(r, 0.8, 1.2) * adv);
+      if (i === 0) ctx.moveTo(xOf(r), yOf(surrogate));
+      else ctx.lineTo(xOf(r), yOf(surrogate));
+    }
+    ctx.strokeStyle = '#ef5b2a';
+    ctx.lineWidth = 2.7;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // marker
+    const rA = ratio * adv;
+    const clipped = Math.min(rA, clamp(ratio, 0.8, 1.2) * adv);
+    const mx = xOf(ratio);
+    const my = yOf(clipped);
+    ctx.setLineDash([3, 4]);
+    ctx.strokeStyle = 'rgba(17,24,39,.25)';
+    ctx.beginPath();
+    ctx.moveTo(mx, yOf(0));
+    ctx.lineTo(mx, my);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.beginPath();
+    ctx.arc(mx, my, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#ef5b2a';
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(mx, my, 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+
+    ctx.fillStyle = '#5f6b7c';
+    ctx.textAlign = 'left';
+    ctx.fillText('概率比 r', x0, H - 8);
+    ctx.save();
+    ctx.translate(12, (y0 + y1) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText('目标函数', 0, 0);
+    ctx.restore();
+
+    const readout = $('#clipReadout');
+    const ratioLabel = $('#ratioLabel');
+    if (ratioLabel) ratioLabel.textContent = ratio.toFixed(2);
+    if (readout) {
+      const inZone = ratio >= 0.8 && ratio <= 1.2;
+      const clippedTerm = clamp(ratio, 0.8, 1.2) * adv;
+      readout.innerHTML =
+        '<span class="hl">r = ' + ratio.toFixed(2) + '</span>，<span class="hl2">A = ' + (adv > 0 ? '+1' : '−1') + '</span><br>' +
+        '未裁剪：r·A = ' + rA.toFixed(2) + '<br>' +
+        '裁剪项：clip(r)·A = ' + clippedTerm.toFixed(2) + '<br>' +
+        '取更保守者：<span class="hl">' + clipped.toFixed(2) + '</span><br>' +
+        (inZone ? '<span class="hl2">在 0.8–1.2 内：两项相同，正常更新</span>' : '<span class="bad">超出 clip 区：采用更保守的一项，抑制过猛更新</span>');
+    }
+  }
+
+  const ratioSlider = $('#ratioSlider');
+  if (ratioSlider) ratioSlider.addEventListener('input', drawClip);
+  $$('.toggle-btn[data-adv]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      clipAdvantage = parseInt(btn.dataset.adv, 10);
+      $$('.toggle-btn[data-adv]').forEach((b) => b.classList.toggle('active', b === btn));
+      drawClip();
+    });
+  });
+  drawClip();
+
+  /* ============================================================
+     10. Training chart (real logs, downsampled)
+     ============================================================ */
+  const V37 = {
+    it: [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135, 140, 145, 150, 155, 160, 165, 170, 175, 180, 185, 190, 195, 200, 205, 210, 215, 220, 225, 230, 235, 240, 245, 250, 255, 260, 265, 270, 275, 280, 285, 290, 295, 300],
+    rew: [2817.38, 5740.97, 8632.87, 11615.46, 14594.67, 17576.62, 20515.52, 23444.06, 24542.8, 24322.34, 24322.34, 24102.87, 24102.87, 24102.87, 24102.87, 24102.87, 24461.28, 24461.28, 24459.07, 24343.19, 24343.19, 24343.19, 24343.19, 24343.19, 24471.65, 24471.65, 24226.82, 24246.35, 24246.35, 24246.35, 24246.35, 24246.35, 24246.35, 25264.31, 25296.16, 25296.16, 25275.12, 25275.12, 25275.12, 25275.12, 25275.12, 25286.99, 25302.88, 25290.64, 25246.18, 25246.18, 25246.18, 25246.18, 25246.18, 24988.78, 24988.78, 24938.81, 24880.14, 24880.14, 24880.14, 24880.14, 24880.14, 24880.14, 25184.2, 25166.57],
+    len: [120, 240, 360, 480, 600, 720, 840, 960, 1000, 992, 992, 985.2, 985.2, 985.2, 985.2, 985.2, 1000, 1000, 1000, 993.3, 993.3, 993.3, 993.3, 993.3, 1000, 1000, 991.5, 991.5, 991.5, 991.5, 991.5, 991.5, 991.5, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+  };
+
+  const V7 = {
+    it: [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 310, 320, 330, 340, 350, 360, 370, 380, 390, 400, 410, 420, 430, 440, 450, 460, 470, 480, 490, 500],
+    rew: [731.66, 1432.55, 2095.26, 2733.96, 2877.32, 2877.32, 2877.32, 2877.32, 3063.05, 3063.05, 3063.05, 3063.05, 3160.37, 3160.37, 3160.37, 3160.37, 2975.25, 2975.25, 2975.25, 2975.25, 3066.05, 3066.05, 3066.05, 3066.05, 3140.76, 3140.76, 3140.76, 3140.76, 3140.76, 3210.35, 3210.35, 3210.35, 3210.35, 3149.66, 3149.66, 3149.66, 3149.66, 3081.25, 3081.25, 3081.25, 3081.25, 3130.03, 3130.03, 3130.03, 3130.03, 3345.47, 3345.47, 3345.47, 3345.47, 3474.1],
+    len: [240, 480, 720, 960, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000, 1000]
+  };
+
+  const CHARTS = {
+    v37rew: {
+      src: 'v37',
+      metric: 'rew',
+      color: '#ef5b2a',
+      tipLabel: '总回报',
+      note: 'v37 的回报在 50 轮左右就接近 24,000，然后基本走平。这不是训练停了，而是回合长度先到了 1000 步上限。'
+    },
+    v37len: {
+      src: 'v37',
+      metric: 'len',
+      color: '#2f5fe0',
+      tipLabel: '存活步数',
+      note: '存活步数从 24 一路涨到 1000 上限。到 1000 后曲线不可能再涨；它不代表没有摔倒，只代表平均回合达到了超时。'
+    },
+    v37step: {
+      src: 'v37',
+      metric: 'step',
+      color: '#0e7c72',
+      tipLabel: '每步奖励',
+      note: '把总回报除以回合长度，去掉“活得更久”的影响。v37 的每步奖励从约 23.5 涨到 25.2，只涨了约 7%。'
+    },
+    v7rew: {
+      src: 'v7',
+      metric: 'rew',
+      color: '#7b5ea7',
+      tipLabel: '总回报',
+      note: 'v7 的回报尺度与 v37 不同（奖励权重不同），不能直接比较绝对值。这里只看它自己有没有上升。'
+    }
+  };
+  let chartKey = 'v37rew';
+  let chartHover = -1;
+  let chartGeometry = null;
+
+  function chartValues() {
+    const cfg = CHARTS[chartKey];
+    const src = cfg.src === 'v37' ? V37 : V7;
+    const values = src.it.map((it, i) => {
+      if (cfg.metric === 'step') return src.rew[i] / src.len[i];
+      return src[cfg.metric][i];
+    });
+    return { cfg, src, values };
+  }
+
+  function formatValue(v, cfg) {
+    if (cfg.metric === 'step') return v.toFixed(1);
+    return Math.round(v).toLocaleString('en-US');
+  }
+
+  function drawTraining() {
+    const canvas = $('#trainingCanvas');
+    if (!canvas) return;
+    const wrap = canvas.parentElement;
+    const W = Math.max(280, wrap.clientWidth);
+    const H = 320;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    canvas.style.width = W + 'px';
+    canvas.style.height = H + 'px';
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    const { cfg, src, values } = chartValues();
+    const pad = { l: 58, r: 22, t: 26, b: 40 };
+    const x0 = pad.l;
+    const x1 = W - pad.r;
+    const y0 = H - pad.b;
+    const y1 = pad.t;
+    const itMin = src.it[0];
+    const itMax = src.it[src.it.length - 1];
+    let yMin = 0;
+    let yMax = 1;
+    if (cfg.metric === 'len') {
+      yMin = 0;
+      yMax = 1050;
+    } else if (cfg.metric === 'step') {
+      yMin = Math.min.apply(null, values) * 0.96;
+      yMax = Math.max.apply(null, values) * 1.04;
+    } else {
+      yMin = 0;
+      yMax = Math.max.apply(null, values) * 1.08;
+    }
+    const xOf = (iter) => x0 + ((iter - itMin) / (itMax - itMin)) * (x1 - x0);
+    const yOf = (v) => y0 - ((v - yMin) / (yMax - yMin)) * (y0 - y1);
+
+    ctx.font = '10px ui-monospace, monospace';
+    ctx.textBaseline = 'middle';
+
+    // grid + y labels
+    ctx.strokeStyle = '#e3ded2';
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = y0 - (i / 4) * (y0 - y1);
+      ctx.beginPath();
+      ctx.moveTo(x0, y);
+      ctx.lineTo(x1, y);
+      ctx.stroke();
+      ctx.fillStyle = '#8a94a6';
+      ctx.textAlign = 'right';
+      const val = yMin + ((yMax - yMin) * i) / 4;
+      ctx.fillText(cfg.metric === 'step' ? val.toFixed(1) : Math.round(val).toLocaleString('en-US'), x0 - 8, y);
+    }
+
+    // x labels
+    for (let i = 0; i <= 4; i++) {
+      const t = i / 4;
+      const x = x0 + t * (x1 - x0);
+      const iter = Math.round(itMin + t * (itMax - itMin));
+      ctx.fillStyle = '#8a94a6';
+      ctx.textAlign = 'center';
+      ctx.fillText(String(iter), x, y0 + 15);
+    }
+
+    // axes
+    ctx.strokeStyle = '#b9b1a2';
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y0);
+    ctx.stroke();
+
+    // model_100 marker
+    if (cfg.src === 'v37') {
+      const mx = xOf(100);
+      ctx.setLineDash([4, 5]);
+      ctx.strokeStyle = 'rgba(239,91,42,.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(mx, y1);
+      ctx.lineTo(mx, y0);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = 'rgba(239,91,42,.9)';
+      ctx.textAlign = 'left';
+      ctx.fillText('model_100', mx + 6, y1 + 8);
+    }
+
+    // area fill
+    ctx.beginPath();
+    ctx.moveTo(xOf(src.it[0]), y0);
+    src.it.forEach((iter, i) => ctx.lineTo(xOf(iter), yOf(values[i])));
+    ctx.lineTo(xOf(src.it[src.it.length - 1]), y0);
+    ctx.closePath();
+    ctx.fillStyle = hexAlpha(cfg.color, 0.09);
+    ctx.fill();
+
+    // line
+    ctx.beginPath();
+    src.it.forEach((iter, i) => {
+      if (i === 0) ctx.moveTo(xOf(iter), yOf(values[i]));
+      else ctx.lineTo(xOf(iter), yOf(values[i]));
+    });
+    ctx.strokeStyle = cfg.color;
+    ctx.lineWidth = 2.6;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // last point
+    const lastIndex = src.it.length - 1;
+    ctx.beginPath();
+    ctx.arc(xOf(src.it[lastIndex]), yOf(values[lastIndex]), 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = cfg.color;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(xOf(src.it[lastIndex]), yOf(values[lastIndex]), 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff';
+    ctx.fill();
+
+    // hover marker
+    if (chartHover >= 0 && chartHover < src.it.length) {
+      const hx = xOf(src.it[chartHover]);
+      const hy = yOf(values[chartHover]);
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = 'rgba(17,24,39,.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, y0);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = cfg.color;
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(hx, hy, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff';
+      ctx.fill();
+    }
+
+    // axis labels
+    ctx.fillStyle = '#5f6b7c';
+    ctx.textAlign = 'left';
+    ctx.fillText('迭代', x0, H - 8);
+    ctx.save();
+    ctx.translate(13, (y0 + y1) / 2);
+    ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center';
+    ctx.fillText(cfg.metric === 'len' ? '存活步数' : (cfg.metric === 'step' ? '每步奖励' : '总回报'), 0, 0);
+    ctx.restore();
+
+    chartGeometry = { x0, x1, y0, y1, itMin, itMax, values, cfg, yMin, yMax, src };
+  }
+
+  const trainingCanvas = $('#trainingCanvas');
+  const chartTooltip = $('#chartTooltip');
+  if (trainingCanvas) {
+    trainingCanvas.addEventListener('mousemove', (event) => {
+      if (!chartGeometry) return;
+      const rect = trainingCanvas.getBoundingClientRect();
+      const x = event.clientX - rect.left;
+      const { x0, x1, y0, y1, itMin, itMax, values, cfg, yMin, yMax, src } = chartGeometry;
+      const t = clamp((x - x0) / (x1 - x0), 0, 1);
+      const iter = itMin + t * (itMax - itMin);
+      let best = 0;
+      let bestDist = Infinity;
+      src.it.forEach((v, i) => {
+        const d = Math.abs(v - iter);
+        if (d < bestDist) { bestDist = d; best = i; }
+      });
+      chartHover = best;
+      drawTraining();
+      const px = x0 + ((src.it[best] - itMin) / (itMax - itMin)) * (x1 - x0);
+      const py = y0 - ((values[best] - yMin) / (yMax - yMin)) * (y0 - y1);
+      if (chartTooltip) {
+        chartTooltip.innerHTML = '<b>iter ' + Math.round(src.it[best]) + '</b><br>' + cfg.tipLabel + ' ' + formatValue(values[best], cfg);
+        chartTooltip.style.left = px + 'px';
+        chartTooltip.style.top = py + 'px';
+        chartTooltip.style.opacity = '1';
+      }
+    });
+    trainingCanvas.addEventListener('mouseleave', () => {
+      chartHover = -1;
+      drawTraining();
+      if (chartTooltip) chartTooltip.style.opacity = '0';
+    });
+  }
+
+  $$('.chart-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      chartKey = tab.dataset.chart;
+      chartHover = -1;
+      if (chartTooltip) chartTooltip.style.opacity = '0';
+      $$('.chart-tab').forEach((t) => {
+        const on = t === tab;
+        t.classList.toggle('active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      const note = $('#chartNote');
+      if (note) note.textContent = CHARTS[chartKey].note;
+      drawTraining();
+    });
+  });
+  drawTraining();
+
+  /* ============================================================
+     11. Iteration player
+     ============================================================ */
+  const ITER_STEPS = [
+    {
+      title: '设置课程：先别一上来就追 0.4 m/s',
+      body: '课程学习会按训练进度调整指令范围。比如前 1/3 只跑 0.1–0.2 m/s，中间 1/3 放到 0.1–0.3，最后才到 0.1–0.4。低速时成功率高，策略先学会“稳住”，再学“走快”。',
+      time: '约 0.0 s'
+    },
+    {
+      title: '并行采样：512 个世界同时跑 24 步',
+      body: '每个环境拿当前观测，策略输出动作，物理引擎推进 4 个 5 ms 子步。24 步 × 512 环境 = 12,288 条 transition。每个环境只积累了 0.48 秒的机器人经验，但 512 个世界合起来是约 4 分钟。',
+      time: '约 2.2 s'
+    },
+    {
+      title: '回合结束：摔倒或超时就重置',
+      body: '如果机身高度低于 0.12 m、roll 超过 0.6 rad、pitch 超过 0.7 rad，或者跑满 1000 步，这个环境就 reset：重新采样指令、初始高度、初始姿态。其他环境继续跑，不会被拖慢。',
+      time: '约 2.3 s'
+    },
+    {
+      title: '算 GAE：把“比预期好多少”算出来',
+      body: '用 Critic 的价值预测和实际奖励，从后往前算每一步的 advantage。γ=0.99 让未来奖励打折，λ=0.95 平衡偏差和方差。最后对整批 advantage 做标准化。',
+      time: '约 2.4 s'
+    },
+    {
+      title: 'PPO 更新：5 个 epoch × 4 个 minibatch',
+      body: '把 12,288 条经验打乱，做 20 次小批量梯度更新。Actor 用 clip 限制概率比在 0.8–1.2，Critic 用 MSE（均方误差）拟合回报，再加 0.02 的熵奖励鼓励探索。',
+      time: '约 2.9 s'
+    },
+    {
+      title: '记录日志：把这一轮的成绩写下来',
+      body: '打印 fps、平均回报、平均存活步数、value loss、entropy。如果开了 TensorBoard，还会写事件文件。日志里的 rew 是“回合总回报”，不是每步奖励。',
+      time: '约 3.0 s'
+    },
+    {
+      title: '存档：每 50 轮保存一次 checkpoint',
+      body: '保存 model_50.pt、model_100.pt……以及 last.pt。注意：保存频率不等于“最后一次最好”。训练结束后，要用固定指令评估多个 checkpoint，选 best。',
+      time: '约 3.0 s'
+    }
+  ];
+
+  let iterIndex = 0;
+  let iterTimer = null;
+  const iterationSteps = $$('.player-step');
+  const playIteration = $('#playIteration');
+  const playIterationText = $('#playIterationText');
+
+  function setIterationStep(index) {
+    iterIndex = index;
+    iterationSteps.forEach((step, i) => {
+      const on = i === index;
+      step.classList.toggle('active', on);
+      step.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const data = ITER_STEPS[index];
+    const title = $('#playerTitle');
+    const body = $('#playerBody');
+    const time = $('#playerTime');
+    if (title) title.textContent = data.title;
+    if (body) body.textContent = data.body;
+    if (time) time.textContent = data.time;
+    const progress = $('#playerProgress');
+    if (progress) progress.style.width = ((index + 1) / ITER_STEPS.length * 100) + '%';
+  }
+
+  function stopIterationPlay() {
+    if (iterTimer) {
+      clearInterval(iterTimer);
+      iterTimer = null;
+    }
+    if (playIterationText) playIterationText.textContent = iterIndex >= ITER_STEPS.length - 1 ? '再播一次' : '播放';
+  }
+
+  function startIterationPlay() {
+    if (iterTimer) return;
+    if (iterIndex >= ITER_STEPS.length - 1) setIterationStep(0);
+    if (playIterationText) playIterationText.textContent = '暂停';
+    iterTimer = setInterval(() => {
+      if (iterIndex >= ITER_STEPS.length - 1) {
+        stopIterationPlay();
+        return;
+      }
+      setIterationStep(iterIndex + 1);
+    }, 1900);
+  }
+
+  iterationSteps.forEach((step, index) => {
+    step.addEventListener('click', () => {
+      if (iterTimer) stopIterationPlay();
+      setIterationStep(index);
+    });
+  });
+  if (playIteration) {
+    playIteration.addEventListener('click', () => {
+      if (iterTimer) stopIterationPlay();
+      else startIterationPlay();
+    });
+  }
+  setIterationStep(0);
+
+  /* ============================================================
+     12. Version explorer
+     ============================================================ */
+  const VERSIONS = {
+    v7: {
+      tag: 'orange', tagText: '能走',
+      title: 'v7：约 40 N·m + 轮速前馈，第一次跑起来',
+      sub: '放宽腿部力矩，给轮速加前馈；策略可以明显加速。',
+      chips: ['vx 0.55 @ 0.6', '腿摆 0.34', '≈ 40 N·m'],
+      change: '放宽腿部力矩到约 40 N·m 量级，并给轮速目标加与 vx 指令成比例的前馈。策略不用从零学“怎么加速”，起点更好。',
+      result: '0.2 / 0.4 / 0.6 指令 → 0.09 / 0.31 / 0.55 m/s；但腿摆约 0.34 rad，姿态代价很大。',
+      lesson: '能走 ≠ 走得好。速度上来后，腿摆和姿态会成为下一个瓶颈。'
+    },
+    v11c: {
+      tag: 'yellow', tagText: '力矩约束',
+      title: 'v11c：把力矩降到 15 N·m，腿摆终于稳了',
+      sub: '观测 28→30，加入腿摆角；腿部额定力矩降到 15 N·m。',
+      chips: ['15 N·m', '腿摆 0.041', '饱和 77%', 'vx −0.1'],
+      change: '把腿部额定力矩从 40 降到 15 N·m；观测末尾加左右腿摆角；底盘加四个低摩擦导轮。',
+      result: '腿摆 0.041 rad、roll 0.002，但 vx ≈ −0.1（后溜），腿部 77% 时间顶满 15 N·m，轮子只有 10% 时间工作。',
+      lesson: '力矩不够时，策略只能保住一个目标。这不是训练没收敛，是可行域可能空了。'
+    },
+    v12: {
+      tag: 'blue', tagText: '20 N·m',
+      title: 'v12：力矩提到 20 N·m，后溜没了，但也不走了',
+      sub: '从 v11c 续训 400 轮，腿部持续力矩 15→20 N·m。',
+      chips: ['20 N·m', 'pitch 0.066', 'vx ≈ 0', '饱和 58%'],
+      change: '腿部额定力矩 15→20 N·m（峰值 40 不启用），其他结构保持。',
+      result: '后溜从 −0.1 收到 ≈0，pitch 0.092→0.066；但速度仍是 0，策略收敛到“腿直、机身平、站着不动”。',
+      lesson: '加力矩解决了“站不住”，但没解决“愿不愿意走”。站着不动是一个很强的局部最优。'
+    },
+    v14: {
+      tag: 'teal', tagText: '参考跟踪',
+      title: 'v14：给 LQR 参考轨迹，第一次在 20 N·m 下走起来',
+      sub: '加入 vx / height / leg angle 参考项，参考速度 clip 到指令。',
+      chips: ['vx 0.10/0.13/0.22', '腿摆 0.041', '参考轨迹'],
+      change: '用 LQR 老师采平地稳态参考（vx、高度、腿摆角），奖励里加 ref_vx / ref_h / ref_leg，跟踪参考而不是空喊速度。',
+      result: '0.1 / 0.2 / 0.4 指令 → 0.10 / 0.13 / 0.22 m/s；腿摆 0.041，pitch 0.092，腿部饱和 56%。',
+      lesson: '给参考轨迹，比空喊“走快点”有效。参考跟踪把探索空间缩小了，也给了策略一个可模仿的方向。'
+    },
+    v16: {
+      tag: 'orange', tagText: '课程学习',
+      title: 'v16：速度课程，把 0.4 指令从 0.27 拉到 0.33',
+      sub: '指令范围分三段：0–0.15 → 0–0.25 → 0–0.4，续训 450 轮。',
+      chips: ['vx 0.33 @ 0.4', 'pitch 0.068', '腿摆 0.059'],
+      change: '不再一上来就追 0.4。先在高成功率的低速域稳定，再分段外推。',
+      result: '0.4 指令从 0.27 拉到 0.33，pitch 降到 0.068（历史最好）；代价是腿摆从 0.048 涨到 0.059。',
+      lesson: '课程学习让策略先在低速域稳定，再外推。但速度和腿摆的取舍仍然存在。'
+    },
+    v17: {
+      tag: 'teal', tagText: '姿态回拉',
+      title: 'v17：把姿态权重拉回来，速度让一点',
+      sub: 'w_ref_leg 3→5、w_ref_vx 8→4、w_att 4→4.5；续训 200 轮。',
+      chips: ['vx 0.32 @ 0.4', '腿摆 0.043', 'pitch 0.069'],
+      change: '从 v16 续训，降低速度参考权重，提高腿摆和姿态权重。',
+      result: '最佳 model_150：0.4 指令 → 0.32 m/s，腿摆 0.043，pitch 0.069；20 秒长评估速度会主动衰减到 0.20。',
+      lesson: '策略在“主动刹车保腿摆”，符合姿态优先的奖励结构。取舍是设计出来的，不是 bug。'
+    },
+    v21: {
+      tag: 'blue', tagText: '气弹簧',
+      title: 'v21：补上气弹簧，0.23 m 高站姿成立',
+      sub: 'rear2 等效 15 N·m 气弹簧；高度指令→五连杆 IK 前馈；高度锁。',
+      chips: ['高度 0.222', 'pitch 0.036', 'vx ≈ 0', '气弹簧 15 N·m'],
+      change: '在全模型 rear2 被动关节加入 15 N·m 等效气弹簧；高度指令通过五连杆 IK 变成腿长前馈；高度环 kp=10；腿力矩仍 20 N·m。',
+      result: '底盘高度 0.222 m（v17 为 0.177），最低离地 0.081 m，pitch 0.036，无摔倒；但 0.4 指令 vx≈0。',
+      lesson: '气弹簧让高站姿在 20 N·m 内成立；之前“需要 50–80 N·m”是缺气弹簧的假象。硬件改变可行域。'
+    },
+    v23: {
+      tag: 'orange', tagText: '高站姿 + 速度',
+      title: 'v23：高站姿下恢复速度，但 pitch 代价很大',
+      sub: '高度锁 0.23 m，wheel_ff=10，warm-up 0.5 s 后评估。',
+      chips: ['0.4→0.17', 'pitch 0.221', '高度 0.222'],
+      change: '在 v21 的高站姿基础上恢复速度跟踪：轮速前馈、速度奖励、课程。',
+      result: '0.0 / 0.1 / 0.2 / 0.4 指令 → 0.03 / 0.05 / 0.07 / 0.17 m/s；0.4 时 pitch 0.221，腿摆 p95 0.103；无摔倒。',
+      lesson: '高站姿下速度更难：要快就得低头，pitch 会先牺牲。'
+    },
+    v27: {
+      tag: 'teal', tagText: '姿态优先',
+      title: 'v27：CoM 起步修正 + 腿高统一 + yaw',
+      sub: '按高度设置前倾，把重心放回轮轴上方；统一 0.19–0.26 m。',
+      chips: ['起步腿摆 0.15–0.24', 'yaw ±0.4', '腿摆 p95 0.08', 'vx 0.04'],
+      change: '起步按高度设置前倾 pitch0 = 0.074 + (0.23 − h)·0.18；统一腿高训练；加 yaw 跟踪。',
+      result: '起步腿摆从 0.6–0.8 降到 0.15–0.24，pitch 0.07–0.09；稳态腿摆 p95 0.071–0.083；yaw ±0.4→−0.33/+0.28；0.26 m 1000 步 0 摔倒；但 0.4 指令 vx=0.04。',
+      lesson: '姿态优先版：起步、腿高、yaw 都很干净，速度让位。CoM reset 是一个“非算法”的关键修正。'
+    },
+    v30: {
+      tag: 'yellow', tagText: '防奖励漏洞',
+      title: 'v30：差速正则，堵住“偷偷转圈换速度”的漏洞',
+      sub: '诊断 v28 的 0.65 m/s 靠左右轮差速；加 w_diff_reg=10。',
+      chips: ['0.4→0.22', 'yaw 0→+0.02', '腿摆 p95 0.17', 'w_diff=10'],
+      change: 'yaw≈0 时惩罚左右轮动作差；速度课程 0.1–0.2 → 0.1–0.3 → 0.1–0.4。',
+      result: '0.2→0.17、0.4→0.22 m/s；yaw=0 时 wz +0.02（差速 −0.05），yaw ±0.3→−0.23/+0.26；腿摆 p95 0.17。',
+      lesson: '奖励漏洞要用正则项堵。速度回落了，但方向干净了，行为更可信。'
+    },
+    v35: {
+      tag: 'orange', tagText: '纯策略速度版',
+      title: 'v35：不靠部署层 PID 的速度 + yaw + 腿高',
+      sub: '从 v34 续训 100 轮，lr 2e-5；提高速度权重和动作平滑。',
+      chips: ['0.2→0.23–0.25', '0.35→0.22–0.32', '腿摆 p95 0.12–0.16', '0 摔倒'],
+      change: 'w_ref_vx 10→12、w_action_rate 0.1→0.15；保留防过冲、防倒车、差速正则。',
+      result: '0.2/0.35 指令 → 0.23–0.25 / 0.22–0.32 m/s；yaw MAE 0.020、速度 MAE 0.059；腿摆 p95 0.115–0.158；0 摔倒。',
+      lesson: '纯策略速度版：不需要部署层 PID。速度、yaw、腿高可以同时工作，但腿摆比姿态版大。'
+    },
+    v37: {
+      tag: 'orange', tagText: '结构 + 奖励 + 选点',
+      title: 'v37：腿长 PID + pitch 修正',
+      sub: '从 v36_150 续训 300 轮，低学习率；腿长用 IK 前馈 + PID，pitch 用二次惩罚压稳态误差。',
+      chips: ['vx 0.18 @ 0.20', 'vx 0.32 @ 0.35', 'pitch 0.017 / 0.035', '腿长误差 2–3 mm', '0 摔倒'],
+      change: '腿长不再纯靠策略：五连杆 IK 给前馈，PID（kp=10, ki=3）补稳态误差；高度锁让策略只管腿摆角。奖励里 w_pitch_quad=300 压 pitch，w_vx_over=200 治速度过冲。',
+      result: '腿长稳态误差从 5–8 mm 降到 2–3 mm；pitch @ 0.35 从 0.070 降到 0.035；yaw ±0.5 能跟到 ∓0.39/+0.48；速度 0.18/0.32 m/s；0 摔倒。',
+      lesson: '不是轮数越多越好。300 轮里最佳 checkpoint 是 model_100；200/300 反而退化。结构（PID）解决腿长，奖励 + 训练解决 pitch，但必须按评估选点。'
+    }
+  };
+
+  const versionTabs = $$('.version-tab');
+  function setVersion(key) {
+    const data = VERSIONS[key];
+    if (!data) return;
+    versionTabs.forEach((tab) => {
+      const on = tab.dataset.version === key;
+      tab.classList.toggle('active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const tag = $('#versionTag');
+    const title = $('#versionTitle');
+    const sub = $('#versionSub');
+    const chips = $('#versionChips');
+    const change = $('#versionChange');
+    const result = $('#versionResult');
+    const lesson = $('#versionLesson');
+    if (tag) {
+      tag.className = 'pill ' + data.tag + ' tag';
+      tag.textContent = data.tagText;
+    }
+    if (title) title.textContent = data.title;
+    if (sub) sub.textContent = data.sub;
+    if (chips) chips.innerHTML = data.chips.map((c) => '<span class="metric-chip">' + c + '</span>').join('');
+    if (change) change.innerHTML = data.change;
+    if (result) result.innerHTML = data.result;
+    if (lesson) lesson.innerHTML = data.lesson;
+  }
+  versionTabs.forEach((tab) => tab.addEventListener('click', () => setVersion(tab.dataset.version)));
+  setVersion('v37');
+
+  /* ============================================================
+     13. Quiz
+     ============================================================ */
+  $$('.quiz-q').forEach((question) => {
+    const answer = parseInt(question.dataset.answer, 10);
+    const options = $$('.quiz-option', question);
+    const feedback = $('.quiz-feedback', question);
+    options.forEach((option) => {
+      option.addEventListener('click', () => {
+        if (question.dataset.answered === '1') return;
+        question.dataset.answered = '1';
+        const picked = parseInt(option.dataset.opt, 10);
+        options.forEach((opt, i) => {
+          opt.disabled = true;
+          if (i === answer) opt.classList.add('correct');
+          if (i === picked && picked !== answer) opt.classList.add('wrong');
+        });
+        if (feedback) feedback.classList.add('show');
+      });
+    });
+  });
+
+  /* ============================================================
+     14. Copy buttons
+     ============================================================ */
+  $$('.copy-btn').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const text = button.dataset.copy || '';
+      let ok = false;
+      try {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      } catch (error) {
+        const area = document.createElement('textarea');
+        area.value = text;
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        document.body.appendChild(area);
+        area.select();
+        try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+        area.remove();
+      }
+      const old = button.textContent;
+      button.textContent = ok ? '已复制' : '复制失败';
+      window.setTimeout(() => { button.textContent = old; }, 1500);
+    });
+  });
+
+  /* ============================================================
+     15. Resize redraw
+     ============================================================ */
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (resizeTimer) window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(() => {
+      drawReward();
+      drawClip();
+      drawTraining();
+    }, 120);
+  });
+
+})();
+
+</script>
+
+</body>
+</html>
