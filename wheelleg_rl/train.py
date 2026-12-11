@@ -210,9 +210,12 @@ def main():
         cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (0.1, 0.35)
-        cfg.env.cmd_yaw = (-0.3, 0.3)
-        cfg.env.cmd_height = (0.19, 0.26)
+        cfg.env.cmd_vx = (0.12, 0.25)
+        cfg.env.cmd_resample_steps = 0
+        cfg.env.yaw_sweep_amp = 0.4
+        cfg.env.yaw_sweep_period = 2.0
+        cfg.env.cmd_yaw = (-0.5, 0.5)
+        cfg.env.cmd_height = (0.21, 0.25)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2
@@ -221,13 +224,13 @@ def main():
         cfg.env.w_leg = 2.0
         cfg.env.leg_sigma = 0.1
         cfg.env.w_height = 0.2
-        cfg.env.w_yaw = 6.0
-        cfg.env.w_yaw_quad = 5.0
+        cfg.env.w_yaw = 8.0
+        cfg.env.w_yaw_quad = 8.0
         cfg.env.w_speed_floor = 0.0
         cfg.env.w_diff_reg = 10.0
         cfg.env.wheel_ff = 0.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
-        cfg.env.w_ref_vx = 8.0
+        cfg.env.w_ref_vx = 10.0
         cfg.env.w_ref_h = 4.0
         cfg.env.w_ref_leg = 8.0
         cfg.env.ref_vx_sigma = 0.15

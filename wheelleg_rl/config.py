@@ -73,6 +73,10 @@ class EnvCfg:
     height_i_clamp: float = 0.03
     leg_angle_rate: float = 0.0
     height_slew: float = 0.0
+    cmd_resample_steps: int = 0
+    leg_len_res: float = 0.0
+    yaw_sweep_amp: float = 0.0
+    yaw_sweep_period: float = 2.0
     height_lock: bool = False
     leg_kp: float = 60.0
     leg_kd: float = 2.0

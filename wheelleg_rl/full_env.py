@@ -124,6 +124,8 @@ class FullWheelbipeEnv:
         self.height_e_prev = torch.zeros(self.n, device=self.device)
         self.leg_target_ang_prev = torch.zeros(self.n, 2, device=self.device)
         self.height_s_prev = torch.zeros(self.n, device=self.device)
+        self.cmd_timer = torch.zeros(self.n, dtype=torch.long, device=self.device)
+        self.yaw_phase = torch.zeros(self.n, device=self.device)
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
         # height -> (front1, rear1) joint-target feed-forward, from five-bar IK
         self._hff_h = torch.tensor(
@@ -254,9 +256,14 @@ class FullWheelbipeEnv:
         self.height_i[idx] = 0.0
         self.height_e_prev[idx] = 0.0
         self.leg_target_ang_prev[idx] = 0.0
+        self.yaw_phase[idx] = torch.empty(idx.numel(), device=self.device).uniform_(0.0, 2.0 * math.pi)
         # start the length slew limiter at the IK pose length, not zero
         s0 = 0.5 * (self.qpos[idx][:, self.leg_qadr[2]] - self.qpos[idx][:, self.leg_qadr[0]])
         self.height_s_prev[idx] = s0
+        if self.cfg.cmd_resample_steps > 0:
+            self.cmd_timer[idx] = torch.randint(
+                0, self.cfg.cmd_resample_steps, (idx.numel(),), device=self.device
+            )
         self.episode_steps[idx] = 0
 
     def reset_all(self) -> torch.Tensor:
@@ -331,6 +338,11 @@ class FullWheelbipeEnv:
                 else:
                     s = s + (self.cfg.height_kp * e).clamp(-0.3, 0.3)
                 s = s.clamp(-0.6, 0.6)
+                if self.cfg.leg_len_res > 0.0:
+                    # use the leg-length component of the 4 leg actions as a
+                    # bounded RL residual on top of the PID + feed-forward
+                    s_res = (0.5 * (raw[:, 2:4] - raw[:, 0:2])).mean(dim=1)
+                    s = s + s_res.clamp(-self.cfg.leg_len_res, self.cfg.leg_len_res)
                 if self.cfg.height_slew > 0.0:
                     lim = self.cfg.height_slew
                     s = torch.maximum(torch.minimum(s, self.height_s_prev + lim), self.height_s_prev - lim)
@@ -438,5 +450,26 @@ class FullWheelbipeEnv:
 
         terminated = (h < 0.12) | (roll.abs() > 0.6) | (pitch.abs() > 0.7) | torch.isnan(h)
         self.episode_steps += 1
+        if c.cmd_resample_steps > 0:
+            self.cmd_timer += 1
+            resample = self.cmd_timer >= c.cmd_resample_steps
+            if bool(resample.any()):
+                idx = resample.nonzero(as_tuple=False).flatten()
+                m = idx.numel()
+                r = lambda lo, hi: torch.empty(m, device=self.device).uniform_(lo, hi)  # noqa: E731
+                self.cmd[idx, 0] = r(*c.cmd_vx)
+                self.cmd[idx, 1] = r(*c.cmd_yaw)
+                self.cmd[idx, 2] = r(*c.cmd_height)
+                self.cmd_timer[idx] = 0
+                self.height_i[idx] = 0.0
+                self.height_e_prev[idx] = 0.0
+                self._pick_ref(idx)
+                obs = self._obs()
+        if c.yaw_sweep_amp > 0.0:
+            tt = self.episode_steps.float() * c.control_dt
+            self.cmd[:, 1] = c.yaw_sweep_amp * torch.sin(
+                2.0 * math.pi * tt / max(c.yaw_sweep_period, 1e-6) + self.yaw_phase
+            )
+            obs = self._obs()
         timeout = self.episode_steps >= c.max_episode_steps
         return obs, rew, terminated, timeout

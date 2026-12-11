@@ -534,3 +534,22 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 
 > 这版验证了“不是轮数越多越好”：PID 结构解决腿长，pitch 需要奖励+训练，
 > 但 300 iter 里只有 100 iter 处最优，后段会退化，必须按 checkpoint 选。
+
+### v39：yaw 连续跟踪 + 科目二路线
+
+- 从 v37_100 续训 120 iter，lr 2e-5
+- 训练时 yaw 指令按正弦连续变化（±0.4 rad/s，周期 2 s），vx 0.12–0.25，腿高 0.21–0.25
+- 解决“连续转弯时策略站着不动”的失效：旧策略在 S 弯 1.5 m 处 vx/wz 同时归零
+- 课程跟随：纯跟踪 + 单调路径进度 + 地面路线标记 + 俯视小地图
+
+| 课程 | 长度 | 横向误差 mean/max | 完成 |
+|---|---|---|---|
+| 直线 | 2.5 m | **1.8 cm / 2.8 cm** | 是 |
+| S 弯（振幅 0.35 m） | 2.5 m | **8.3 cm / 16.1 cm** | 是（13.4 s） |
+
+- 直线视频：[release/course_straight.mp4](release/course_straight.mp4)
+- S 弯视频：[release/course_s.mp4](release/course_s.mp4)
+- 权重：`release/full_v39_model_100.pt`
+- 脚本：`scripts/render_course.py`（`--no-render` 可只评估）
+
+> 视频左下角有俯视小地图：黄色为规划路线，绿色为实际轨迹，红点为机器人。
