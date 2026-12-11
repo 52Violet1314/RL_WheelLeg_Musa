@@ -41,6 +41,33 @@ def yaw_of(q) -> float:
 
 
 def build_path(course: str):
+    if course == "waypoints":
+        r = 0.25
+        x0, x1, y0, y1 = 0.0, 0.9, 0.0, 0.8
+        seg = []
+        def line(a, b, n):
+            for t in np.linspace(0.0, 1.0, n, endpoint=False):
+                seg.append(a + (b - a) * t)
+        def arc(cx, cy, a0, a1, n=24):
+            for t in np.linspace(a0, a1, n, endpoint=False):
+                seg.append([cx + r * math.cos(t), cy + r * math.sin(t)])
+        line(np.array([x0 + r, y0]), np.array([x1 - r, y0]), 60)
+        arc(x1 - r, y0 + r, -math.pi / 2, 0.0)
+        line(np.array([x1, y0 + r]), np.array([x1, y1 - r]), 60)
+        arc(x1 - r, y1 - r, 0.0, math.pi / 2)
+        line(np.array([x1 - r, y1]), np.array([x0 + r, y1]), 60)
+        arc(x0 + r, y1 - r, math.pi / 2, math.pi)
+        line(np.array([x0, y1 - r]), np.array([x0, y0 + r]), 60)
+        arc(x0 + r, y0 + r, math.pi, 1.5 * math.pi)
+        seg.append(np.array([x0 + r, y0]))
+        pts = np.array(seg)
+        s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        return pts, s, None
+    if course == "spin":
+        th = np.linspace(0.0, 2.0 * math.pi, 121)
+        pts = np.stack([0.03 * np.cos(th), 0.03 * np.sin(th)], axis=1)
+        s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+        return pts, s, None
     if course == "straight":
         x = np.linspace(0.0, 2.4, 241)
         y = np.zeros_like(x)
@@ -54,7 +81,7 @@ def build_path(course: str):
         y = np.concatenate([np.zeros_like(x1), 0.35 * np.sin(2.0 * math.pi * (x2 - 0.8) / 2.4)])
     pts = np.stack([x, y], axis=1)
     s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
-    return pts, s
+    return pts, s, None
 
 
 def route_xml(src: str, pts: np.ndarray, tmpdir: Path) -> str:
@@ -121,7 +148,8 @@ def draw_map(frame: np.ndarray, pts: np.ndarray, s: np.ndarray, traj: list, pos,
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default=str(REPO / "runs/full_v37/model_100.pt"))
-    ap.add_argument("--course", default="s", choices=["straight", "s", "mixed"])
+    ap.add_argument("--course", default="s", choices=["straight", "s", "mixed", "waypoints", "spin"])
+    ap.add_argument("--spin-yaw", type=float, default=0.8)
     ap.add_argument("--speed", type=float, default=0.15)
     ap.add_argument("--lookahead", type=float, default=0.5)
     ap.add_argument("--steps", type=int, default=1100)
@@ -144,7 +172,7 @@ def main():
 
     import mujoco
 
-    pts, s = build_path(args.course)
+    pts, s, waypoints = build_path(args.course)
     cfg = EnvCfg(nworld=1, xml=str(REPO / "assets/wheelbipe/wheelbipe_full_train.xml"), device=args.device)
     cfg.height_ff = True
     cfg.height_lock = True
@@ -188,24 +216,70 @@ def main():
     traj = []
     cerrs = []
     qpos_hist = []
+    wp_idx = 1
+    wp_mode = "drive"
+    stop_count = 0
     for _ in range(args.steps):
         x = float(env.qpos[0, 0])
         y = float(env.qpos[0, 1])
         yaw = yaw_of(env.qpos[0, 3:7].cpu().numpy())
-        d = np.linalg.norm(pts - np.array([x, y]), axis=1)
-        i = int(d.argmin())
-        cerrs.append(float(d[i]))
-        j = min(int(np.searchsorted(s, s[i] + args.lookahead)), len(pts) - 1)
-        lx, ly = pts[j]
-        alpha = math.atan2(ly - y, lx - x) - yaw
-        alpha = (alpha + math.pi) % (2.0 * math.pi) - math.pi
-        ycmd = max(-0.5, min(0.5, 2.0 * args.speed * math.sin(alpha) / args.lookahead))
         hcmd = args.height
         if args.height_sweep_amp > 0.0:
             hcmd += args.height_sweep_amp * math.sin(
                 2.0 * math.pi * (_ * cfg.control_dt) / max(args.height_sweep_period, 1e-6)
             )
-        env.cmd[:] = torch.tensor([[args.speed, ycmd, hcmd]], device=env.device)
+        if waypoints is not None:
+            if wp_mode == "drive":
+                target = waypoints[wp_idx]
+                dist = float(np.linalg.norm(target - np.array([x, y])))
+                cerrs.append(dist)
+                if dist < 0.15:
+                    if wp_idx >= len(waypoints) - 1:
+                        break
+                    wp_mode = "stop"
+                    stop_count = 0
+                    vcmd = 0.0
+                    ycmd = 0.0
+                else:
+                    alpha = math.atan2(target[1] - y, target[0] - x) - yaw
+                    alpha = (alpha + math.pi) % (2.0 * math.pi) - math.pi
+                    ycmd = max(-0.6, min(0.6, 2.0 * args.speed * math.sin(alpha) / max(min(1.0, dist), 0.25)))
+                    vcmd = min(args.speed, max(0.04, 1.2 * dist))
+            elif wp_mode == "stop":
+                vcmd = 0.0
+                ycmd = 0.0
+                stop_count += 1
+                if stop_count >= 10:
+                    wp_mode = "spin"
+                    wp_idx += 1
+            else:
+                target = waypoints[wp_idx]
+                prev = waypoints[wp_idx - 1]
+                heading = math.atan2(target[1] - prev[1], target[0] - prev[0])
+                err = (heading - yaw + math.pi) % (2.0 * math.pi) - math.pi
+                cerrs.append(abs(err))
+                wz = float(env.qvel[0, 5])
+                ycmd = max(-0.7, min(0.7, 1.5 * err - 0.2 * wz))
+                vcmd = 0.0
+                if abs(err) < 0.07:
+                    wp_mode = "drive"
+        elif args.course == "spin":
+            # small position-hold correction while spinning
+            ex, ey = -x, -y
+            vcmd = max(-0.10, min(0.10, 1.5 * (ex * math.cos(yaw) + ey * math.sin(yaw))))
+            ycmd = args.spin_yaw
+            cerrs.append(float(np.linalg.norm(np.array([x, y]))))
+        else:
+            d = np.linalg.norm(pts - np.array([x, y]), axis=1)
+            i = int(d.argmin())
+            cerrs.append(float(d[i]))
+            j = min(int(np.searchsorted(s, s[i] + args.lookahead)), len(pts) - 1)
+            lx, ly = pts[j]
+            alpha = math.atan2(ly - y, lx - x) - yaw
+            alpha = (alpha + math.pi) % (2.0 * math.pi) - math.pi
+            ycmd = max(-0.5, min(0.5, 2.0 * args.speed * math.sin(alpha) / args.lookahead))
+            vcmd = args.speed
+        env.cmd[:] = torch.tensor([[vcmd, ycmd, hcmd]], device=env.device)
         with torch.no_grad():
             action = policy(obs)[0]
         obs, rew, term, timeout = env.step(action)
@@ -213,7 +287,7 @@ def main():
         qpos_hist.append(env.qpos[0].detach().cpu().numpy().copy())
         if bool(term[0]):
             break
-        if np.linalg.norm(np.array([x, y]) - pts[-1]) < 0.12:
+        if args.course not in ("spin", "waypoints") and waypoints is None and np.linalg.norm(np.array([x, y]) - pts[-1]) < 0.12:
             break
 
     if args.no_render:

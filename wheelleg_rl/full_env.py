@@ -128,6 +128,9 @@ class FullWheelbipeEnv:
         self.yaw_phase = torch.zeros(self.n, device=self.device)
         self.vx_phase = torch.zeros(self.n, device=self.device)
         self.cmd_vx_base = torch.zeros(self.n, device=self.device)
+        self.cmd_target = torch.zeros(self.n, 3, device=self.device)
+        self.spin_active = torch.zeros(self.n, dtype=torch.bool, device=self.device)
+        self.spin_anchor = torch.zeros(self.n, 2, device=self.device)
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
         # height -> (front1, rear1) joint-target feed-forward, from five-bar IK
         self._hff_h = torch.tensor(
@@ -261,6 +264,9 @@ class FullWheelbipeEnv:
         self.yaw_phase[idx] = torch.empty(idx.numel(), device=self.device).uniform_(0.0, 2.0 * math.pi)
         self.vx_phase[idx] = torch.empty(idx.numel(), device=self.device).uniform_(0.0, 2.0 * math.pi)
         self.cmd_vx_base[idx] = self.cmd[idx, 0]
+        self.cmd_target[idx] = self.cmd[idx]
+        self.spin_active[idx] = False
+        self.spin_anchor[idx] = 0.0
         # start the length slew limiter at the IK pose length, not zero
         s0 = 0.5 * (self.qpos[idx][:, self.leg_qadr[2]] - self.qpos[idx][:, self.leg_qadr[0]])
         self.height_s_prev[idx] = s0
@@ -432,6 +438,17 @@ class FullWheelbipeEnv:
             over = torch.relu(vx - self.cmd[:, 0] - 0.03)
             turning = (self.cmd[:, 1].abs() > 0.1).float()
             rew = rew - c.w_over_turn * over ** 2 * turning
+        if c.w_spin_pos > 0.0:
+            mask = (self.cmd[:, 0] < 0.05) & (self.cmd[:, 1].abs() > 0.2)
+            entering = mask & (~self.spin_active)
+            if bool(entering.any()):
+                self.spin_anchor[entering] = self.qpos[entering, 0:2]
+            self.spin_active.copy_(mask)
+            drift = (self.qpos[:, 0] - self.spin_anchor[:, 0]) ** 2 + (self.qpos[:, 1] - self.spin_anchor[:, 1]) ** 2
+            rew = rew - c.w_spin_pos * mask.float() * drift
+        if c.w_spin_drift > 0.0:
+            spinning = ((self.cmd[:, 1].abs() > 0.2) & (self.cmd[:, 0] < 0.05)).float()
+            rew = rew - c.w_spin_drift * spinning * (vx ** 2)
         if c.w_vx_quad > 0.0:
             rew = rew - c.w_vx_quad * (vx - self.cmd[:, 0]) ** 2
         if c.w_vx_over > 0.0:
@@ -467,14 +484,16 @@ class FullWheelbipeEnv:
                 idx = resample.nonzero(as_tuple=False).flatten()
                 m = idx.numel()
                 r = lambda lo, hi: torch.empty(m, device=self.device).uniform_(lo, hi)  # noqa: E731
-                self.cmd[idx, 0] = r(*c.cmd_vx)
-                self.cmd[idx, 1] = r(*c.cmd_yaw)
-                self.cmd[idx, 2] = r(*c.cmd_height)
+                self.cmd_target[idx, 0] = r(*c.cmd_vx)
+                self.cmd_target[idx, 1] = r(*c.cmd_yaw)
+                self.cmd_target[idx, 2] = r(*c.cmd_height)
                 self.cmd_timer[idx] = 0
-                self.height_i[idx] = 0.0
-                self.height_e_prev[idx] = 0.0
-                self._pick_ref(idx)
-                obs = self._obs()
+            if c.cmd_ramp > 0.0:
+                self.cmd += (self.cmd_target - self.cmd) * c.cmd_ramp
+            else:
+                self.cmd.copy_(self.cmd_target)
+            self._pick_ref()
+            obs = self._obs()
         if c.yaw_sweep_amp > 0.0 or c.vx_sweep_amp > 0.0:
             tt = self.episode_steps.float() * c.control_dt
             if c.yaw_sweep_amp > 0.0:

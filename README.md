@@ -594,3 +594,28 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 - 权重：`release/full_v44_model_50.pt`
 
 > 同一套策略覆盖 0.2–0.4 m/s 直线和 0.4 m/s S 弯；0.45 m/s 时 S 弯开始跟不住。
+
+### v45–v47：单策略实现直线、S 弯、原地旋转
+
+- 命令接口统一为 `(vx, yaw_rate, height)`，WASD 式：vx 0–0.4、yaw ±0.8
+- v45：平滑 ramp 命令（每 0.8 s 换目标，0.15 一阶滤波），加原地旋转防漂移
+- v46：旋转位置保持惩罚；v47 加强到 `w_spin_pos=1000`
+- 最佳 checkpoint：**v47_50**
+
+| 模式 | 结果 |
+|---|---|
+| 直线 0.35 m/s | 横向误差 **1.5 cm** |
+| S 弯 0.40 m/s | 横向误差 **6.8 cm**，2.5 m 走完 |
+| 原地旋转 ±0.8 rad/s | 10 s 转 6–8 rad；位置漂移 final 0.08–0.21 m（max 0.45–0.62） |
+
+- 视频：
+  - 直线：[release/course_straight_v47.mp4](release/course_straight_v47.mp4)
+  - S 弯：[release/course_s_v47.mp4](release/course_s_v47.mp4)
+  - 原地陀螺：[release/course_spin.mp4](release/course_spin.mp4)
+- 权重：`release/full_v47_model_50.pt`
+
+**多点闭环（A→B→C→D→A）**：已实现圆角方框 + 纯跟踪，但策略会在某一点“站着不动”，
+闭环还没完全走通；下一步加防停滞/最低速度约束再训。
+
+> 同一个策略现在覆盖直线、S 弯、原地旋转；键盘映射只需把 WASD 变成
+> `(vx, yaw)` 指令，不需要按模式切策略。

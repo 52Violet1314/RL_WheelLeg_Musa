@@ -74,6 +74,9 @@ class EnvCfg:
     leg_angle_rate: float = 0.0
     height_slew: float = 0.0
     cmd_resample_steps: int = 0
+    cmd_ramp: float = 0.0
+    w_spin_drift: float = 0.0
+    w_spin_pos: float = 0.0
     leg_len_res: float = 0.0
     yaw_sweep_amp: float = 0.0
     yaw_sweep_period: float = 2.0
