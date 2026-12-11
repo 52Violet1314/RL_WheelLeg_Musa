@@ -210,13 +210,15 @@ def main():
         cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (0.12, 0.25)
+        cfg.env.cmd_vx = (0.15, 0.35)
         cfg.env.cmd_resample_steps = 0
-        cfg.env.yaw_sweep_amp = 0.4
+        cfg.env.yaw_sweep_amp = 0.5
         cfg.env.yaw_sweep_period = 2.0
-        cfg.env.leg_len_res = 0.02
+        cfg.env.vx_sweep_amp = 0.06
+        cfg.env.vx_sweep_period = 3.0
+        cfg.env.leg_len_res = 0.0
         cfg.env.cmd_yaw = (-0.5, 0.5)
-        cfg.env.cmd_height = (0.19, 0.26)
+        cfg.env.cmd_height = (0.21, 0.25)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2

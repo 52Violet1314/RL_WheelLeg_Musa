@@ -77,6 +77,8 @@ class EnvCfg:
     leg_len_res: float = 0.0
     yaw_sweep_amp: float = 0.0
     yaw_sweep_period: float = 2.0
+    vx_sweep_amp: float = 0.0
+    vx_sweep_period: float = 3.0
     height_lock: bool = False
     leg_kp: float = 60.0
     leg_kd: float = 2.0
@@ -89,6 +91,7 @@ class EnvCfg:
     w_diff_reg: float = 0.0
     w_neg_vx: float = 0.0
     w_vx_over: float = 0.0
+    w_vx_quad: float = 0.0
     w_pitch_quad: float = 0.0
 
     # convenience

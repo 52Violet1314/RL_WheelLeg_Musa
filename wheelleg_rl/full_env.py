@@ -126,6 +126,8 @@ class FullWheelbipeEnv:
         self.height_s_prev = torch.zeros(self.n, device=self.device)
         self.cmd_timer = torch.zeros(self.n, dtype=torch.long, device=self.device)
         self.yaw_phase = torch.zeros(self.n, device=self.device)
+        self.vx_phase = torch.zeros(self.n, device=self.device)
+        self.cmd_vx_base = torch.zeros(self.n, device=self.device)
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
         # height -> (front1, rear1) joint-target feed-forward, from five-bar IK
         self._hff_h = torch.tensor(
@@ -257,6 +259,8 @@ class FullWheelbipeEnv:
         self.height_e_prev[idx] = 0.0
         self.leg_target_ang_prev[idx] = 0.0
         self.yaw_phase[idx] = torch.empty(idx.numel(), device=self.device).uniform_(0.0, 2.0 * math.pi)
+        self.vx_phase[idx] = torch.empty(idx.numel(), device=self.device).uniform_(0.0, 2.0 * math.pi)
+        self.cmd_vx_base[idx] = self.cmd[idx, 0]
         # start the length slew limiter at the IK pose length, not zero
         s0 = 0.5 * (self.qpos[idx][:, self.leg_qadr[2]] - self.qpos[idx][:, self.leg_qadr[0]])
         self.height_s_prev[idx] = s0
@@ -424,6 +428,8 @@ class FullWheelbipeEnv:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
         if c.w_pitch_quad > 0.0:
             rew = rew - c.w_pitch_quad * pitch ** 2
+        if c.w_vx_quad > 0.0:
+            rew = rew - c.w_vx_quad * (vx - self.cmd[:, 0]) ** 2
         if c.w_vx_over > 0.0:
             over = torch.relu(vx - self.cmd[:, 0] - 0.05)
             rew = rew - c.w_vx_over * over ** 2
@@ -465,11 +471,17 @@ class FullWheelbipeEnv:
                 self.height_e_prev[idx] = 0.0
                 self._pick_ref(idx)
                 obs = self._obs()
-        if c.yaw_sweep_amp > 0.0:
+        if c.yaw_sweep_amp > 0.0 or c.vx_sweep_amp > 0.0:
             tt = self.episode_steps.float() * c.control_dt
-            self.cmd[:, 1] = c.yaw_sweep_amp * torch.sin(
-                2.0 * math.pi * tt / max(c.yaw_sweep_period, 1e-6) + self.yaw_phase
-            )
+            if c.yaw_sweep_amp > 0.0:
+                self.cmd[:, 1] = c.yaw_sweep_amp * torch.sin(
+                    2.0 * math.pi * tt / max(c.yaw_sweep_period, 1e-6) + self.yaw_phase
+                )
+            if c.vx_sweep_amp > 0.0:
+                self.cmd[:, 0] = (self.cmd_vx_base + c.vx_sweep_amp * torch.sin(
+                    2.0 * math.pi * tt / max(c.vx_sweep_period, 1e-6) + self.vx_phase
+                )).clamp(0.05, 0.45)
+                self._pick_ref()
             obs = self._obs()
         timeout = self.episode_steps >= c.max_episode_steps
         return obs, rew, terminated, timeout
