@@ -165,6 +165,7 @@ def main():
     ap.add_argument("--gas-torque", type=float, default=15.0)
     ap.add_argument("--height-kp", type=float, default=10.0)
     ap.add_argument("--height-ki", type=float, default=3.0)
+    ap.add_argument("--height-kd", type=float, default=0.0)
     ap.add_argument("--height-i-clamp", type=float, default=0.05)
     ap.add_argument("--leg-len-res", type=float, default=0.0)
     ap.add_argument("--device", default="musa:0")
@@ -178,6 +179,8 @@ def main():
     cfg.height_lock = True
     cfg.height_kp = args.height_kp
     cfg.height_ki = args.height_ki
+    cfg.height_kd = args.height_kd
+    cfg.height_i_clamp = args.height_i_clamp
     cfg.height_i_clamp = args.height_i_clamp
     cfg.leg_len_res = args.leg_len_res
     cfg.gas_torque = args.gas_torque

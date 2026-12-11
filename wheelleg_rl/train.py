@@ -210,17 +210,18 @@ def main():
         cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (0.0, 0.4)
-        cfg.env.cmd_yaw = (-0.8, 0.8)
+        cfg.env.cmd_vx = (0.25, 0.5)
+        cfg.env.cmd_yaw = (-0.5, 0.5)
         cfg.env.cmd_resample_steps = 40
         cfg.env.cmd_ramp = 0.15
         cfg.env.yaw_sweep_amp = 0.0
         cfg.env.vx_sweep_amp = 0.0
         cfg.env.w_spin_drift = 500.0
         cfg.env.w_spin_pos = 1000.0
+        cfg.env.spin_prob = 0.25
         cfg.env.leg_len_res = 0.0
         cfg.env.cmd_yaw = (-0.5, 0.5)
-        cfg.env.cmd_height = (0.21, 0.25)
+        cfg.env.cmd_height = (0.23, 0.23)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2
@@ -245,10 +246,10 @@ def main():
         cfg.env.w_att = 4.5
         cfg.env.height_ff = True
         cfg.env.height_lock = True
-        cfg.env.height_kp = 10.0
-        cfg.env.height_ki = 3.0
-        cfg.env.height_kd = 0.0
-        cfg.env.height_i_clamp = 0.05
+        cfg.env.height_kp = 5.0
+        cfg.env.height_ki = 2.0
+        cfg.env.height_kd = 1.0
+        cfg.env.height_i_clamp = 0.08
         cfg.env.w_pitch_quad = 300.0
         cfg.env.gas_torque = 15.0
         cfg.env.tau_leg_max = 20.0

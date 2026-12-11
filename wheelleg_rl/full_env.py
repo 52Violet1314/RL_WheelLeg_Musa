@@ -487,6 +487,14 @@ class FullWheelbipeEnv:
                 self.cmd_target[idx, 0] = r(*c.cmd_vx)
                 self.cmd_target[idx, 1] = r(*c.cmd_yaw)
                 self.cmd_target[idx, 2] = r(*c.cmd_height)
+                if c.spin_prob > 0.0:
+                    spinsel = torch.rand(m, device=self.device) < c.spin_prob
+                    if bool(spinsel.any()):
+                        si = idx[spinsel]
+                        self.cmd_target[si, 0] = 0.0
+                        self.cmd_target[si, 1] = torch.empty(si.numel(), device=self.device).uniform_(
+                            -c.spin_yaw_max, c.spin_yaw_max
+                        )
                 self.cmd_timer[idx] = 0
             if c.cmd_ramp > 0.0:
                 self.cmd += (self.cmd_target - self.cmd) * c.cmd_ramp

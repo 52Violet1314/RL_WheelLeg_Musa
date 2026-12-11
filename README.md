@@ -619,3 +619,26 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 
 > 同一个策略现在覆盖直线、S 弯、原地旋转；键盘映射只需把 WASD 变成
 > `(vx, yaw)` 指令，不需要按模式切策略。
+
+### 激进速度 + 平滑高度（v44/v47 + 新高度 PID）
+
+**高度抖动修复**：原 PID `kp=10, ki=3, kd=0` 会激起 3.4 Hz 腿长振荡，
+底盘峰峰 1.7–2.4 cm。改为 `kp=5, ki=2, kd=1, i_clamp=0.08` 后：
+高度峰峰 **1.0 cm**，稳态误差 −3.5 mm。
+
+| 模式 | 策略 | 结果 |
+|---|---|---|
+| 直线 0.6 m/s | v44_50 + 平滑 PID | **0.7 cm**，2.5 m 约 4 s |
+| 直线 0.4 m/s | v44_50 + 平滑 PID | 1.7 cm |
+| S 弯 0.4 m/s | v44_50 + 平滑 PID | **7.0 cm**，7.4 s |
+| S 弯 0.5 m/s | 同上 | 39 cm（开始跟不住，0.4 是上限） |
+| 原地陀螺 0.8 rad/s | v47_50 + 平滑 PID | 6 s 转约 5 rad，漂移 final 0.37 m |
+
+- 视频：
+  - 快直线 0.6：[release/course_straight_smooth_fast.mp4](release/course_straight_smooth_fast.mp4)
+  - 平滑 S 0.4：[release/course_s_smooth.mp4](release/course_s_smooth.mp4)
+  - 平滑陀螺：[release/course_spin_smooth.mp4](release/course_spin_smooth.mp4)
+- 权重：`release/full_v44_model_50.pt`（竞速）、`release/full_v47_model_50.pt`（陀螺）
+
+> v48（激进速度 + 25% 旋转目标合一）训练发散，未发布；
+> 当前竞速和陀螺仍是两个 checkpoint，下一步做稳定的单策略混合训练。

@@ -77,6 +77,8 @@ class EnvCfg:
     cmd_ramp: float = 0.0
     w_spin_drift: float = 0.0
     w_spin_pos: float = 0.0
+    spin_prob: float = 0.0
+    spin_yaw_max: float = 0.8
     leg_len_res: float = 0.0
     yaw_sweep_amp: float = 0.0
     yaw_sweep_period: float = 2.0
