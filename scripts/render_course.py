@@ -126,6 +126,8 @@ def main():
     ap.add_argument("--lookahead", type=float, default=0.5)
     ap.add_argument("--steps", type=int, default=1100)
     ap.add_argument("--height", type=float, default=0.23)
+    ap.add_argument("--height-sweep-amp", type=float, default=0.0)
+    ap.add_argument("--height-sweep-period", type=float, default=4.0)
     ap.add_argument("--out", default=str(REPO / "runs/course.mp4"))
     ap.add_argument("--no-render", action="store_true")
     ap.add_argument("--width", type=int, default=640)
@@ -136,6 +138,7 @@ def main():
     ap.add_argument("--height-kp", type=float, default=10.0)
     ap.add_argument("--height-ki", type=float, default=3.0)
     ap.add_argument("--height-i-clamp", type=float, default=0.05)
+    ap.add_argument("--leg-len-res", type=float, default=0.0)
     ap.add_argument("--device", default="musa:0")
     args = ap.parse_args()
 
@@ -148,6 +151,7 @@ def main():
     cfg.height_kp = args.height_kp
     cfg.height_ki = args.height_ki
     cfg.height_i_clamp = args.height_i_clamp
+    cfg.leg_len_res = args.leg_len_res
     cfg.gas_torque = args.gas_torque
     cfg.wheel_ff = args.wheel_ff
     env = FullWheelbipeEnv(cfg)
@@ -196,7 +200,12 @@ def main():
         alpha = math.atan2(ly - y, lx - x) - yaw
         alpha = (alpha + math.pi) % (2.0 * math.pi) - math.pi
         ycmd = max(-0.5, min(0.5, 2.0 * args.speed * math.sin(alpha) / args.lookahead))
-        env.cmd[:] = torch.tensor([[args.speed, ycmd, args.height]], device=env.device)
+        hcmd = args.height
+        if args.height_sweep_amp > 0.0:
+            hcmd += args.height_sweep_amp * math.sin(
+                2.0 * math.pi * (_ * cfg.control_dt) / max(args.height_sweep_period, 1e-6)
+            )
+        env.cmd[:] = torch.tensor([[args.speed, ycmd, hcmd]], device=env.device)
         with torch.no_grad():
             action = policy(obs)[0]
         obs, rew, term, timeout = env.step(action)
