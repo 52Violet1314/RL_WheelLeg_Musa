@@ -233,7 +233,7 @@ def main():
         cfg.env.w_diff_reg = 10.0
         cfg.env.wheel_ff = 0.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
-        cfg.env.w_ref_vx = 10.0
+        cfg.env.w_ref_vx = 12.0
         cfg.env.w_ref_h = 4.0
         cfg.env.w_ref_leg = 8.0
         cfg.env.ref_vx_sigma = 0.15
@@ -253,6 +253,8 @@ def main():
         cfg.env.w_action_rate = 0.15
         cfg.env.w_neg_vx = 20.0
         cfg.env.w_vx_over = 200.0
+        cfg.env.w_vx_quad = 100.0
+        cfg.env.w_over_turn = 300.0
         cfg.env.w_joint_vel = 0.01
         cfg.env.w_leg_quad = 3.0
         cfg.env.w_leg_rate = 1.0

@@ -92,6 +92,7 @@ class EnvCfg:
     w_neg_vx: float = 0.0
     w_vx_over: float = 0.0
     w_vx_quad: float = 0.0
+    w_over_turn: float = 0.0
     w_pitch_quad: float = 0.0
 
     # convenience

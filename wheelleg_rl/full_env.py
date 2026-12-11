@@ -428,6 +428,10 @@ class FullWheelbipeEnv:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
         if c.w_pitch_quad > 0.0:
             rew = rew - c.w_pitch_quad * pitch ** 2
+        if c.w_over_turn > 0.0:
+            over = torch.relu(vx - self.cmd[:, 0] - 0.03)
+            turning = (self.cmd[:, 1].abs() > 0.1).float()
+            rew = rew - c.w_over_turn * over ** 2 * turning
         if c.w_vx_quad > 0.0:
             rew = rew - c.w_vx_quad * (vx - self.cmd[:, 0]) ** 2
         if c.w_vx_over > 0.0:

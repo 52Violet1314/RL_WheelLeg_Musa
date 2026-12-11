@@ -575,3 +575,22 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 
 > 变腿长残差让策略在 PID 基础上获得 ±5 mm 的动态腿长自由度，
 > 高度精度保持 2–3 mm；速度在 0.2 指令有超调，是后续可调项。
+
+### v44：WASD 速度 + yaw 综合（快版 S 弯）
+
+- 从 v42 出发 80 iter；`w_vx_quad=100`、新增 `w_over_turn=300`（转弯超速重罚）
+- **最佳 checkpoint 是 model_50**；后段 value loss 爆炸，model_80 过冲
+- 速度跟踪 MAE 0.045：0.2→0.18、0.3→0.24、0.4→0.38
+- yaw ±0.5 → ∓0.44 / +0.39；yaw=0 不偏；0 摔倒
+
+| 课程 | 指令速度 | 完成时间 | 横向误差 mean/max |
+|---|---|---|---|
+| 直线 2.5 m | 0.40 | 6.0 s | **1.0 cm / 1.8 cm** |
+| S 弯 2.5 m | 0.40 | **7.3 s** | **7.6 cm / 14.5 cm** |
+
+- 快版 S 弯：[release/course_s_fast.mp4](release/course_s_fast.mp4)
+- 快版直线：[release/course_straight_fast.mp4](release/course_straight_fast.mp4)
+- 慢版 S 弯（v39，8.3 cm / 13.4 s）：[release/course_s.mp4](release/course_s.mp4)
+- 权重：`release/full_v44_model_50.pt`
+
+> 同一套策略覆盖 0.2–0.4 m/s 直线和 0.4 m/s S 弯；0.45 m/s 时 S 弯开始跟不住。
