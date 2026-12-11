@@ -664,3 +664,24 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 
 > 同一个策略现在覆盖直线、S 弯、原地陀螺；S 0.4 是稳定上限，
 > 0.5 会偏出路线。陀螺仍有约 0.35 m 的最终漂移。
+
+### v49 最终：model_200 激进单策略
+
+- 训练 200 iter，平滑 PID，10% 旋转目标，lr 1e-5
+- **model_200 是最终激进版**
+
+| 模式 | 结果 |
+|---|---|
+| 直线 0.4 / 0.6 m/s | **0.60 / 0.60 m/s 左右**，直线误差 <1 cm |
+| S 弯（命令 0.3） | **6.7 s、8.5 cm**（实际约 0.37 m/s） |
+| 底盘高度峰峰 | **1.0 cm** |
+| 原地陀螺 0.8 | 6 s 转约 5 rad，漂移 final 0.59 m（激进版牺牲了原地精度） |
+
+- 视频：
+  - 激进 S：[release/course_s_final.mp4](release/course_s_final.mp4)
+  - 激进直线：[release/course_straight_final.mp4](release/course_straight_final.mp4)
+  - 激进陀螺：[release/course_spin_final.mp4](release/course_spin_final.mp4)
+- 权重：`release/full_v49_model_200.pt`
+
+> 激进版把直线/S 速度拉满、高度抖动压到 1 cm；代价是原地陀螺漂移变大。
+> 要“又激进又原地稳”，下一步需要把旋转位置的权重再提高并单独课程训练。
