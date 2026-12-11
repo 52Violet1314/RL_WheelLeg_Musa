@@ -39,6 +39,9 @@ def main():
     ap.add_argument("--tau-leg-max", type=float, default=20.0)
     ap.add_argument("--gas-torque", type=float, default=15.0)
     ap.add_argument("--height-kp", type=float, default=10.0)
+    ap.add_argument("--height-ki", type=float, default=0.0)
+    ap.add_argument("--height-kd", type=float, default=0.0)
+    ap.add_argument("--height-i-clamp", type=float, default=0.05)
     ap.add_argument("--height-ff", action="store_true")
     ap.add_argument("--height-lock", action="store_true")
     ap.add_argument("--ref", default=str(REPO / "runs/lqr_ref/refs_h23.npz"))
@@ -52,6 +55,9 @@ def main():
     cfg.height_ff = args.height_ff
     cfg.height_lock = args.height_lock
     cfg.height_kp = args.height_kp
+    cfg.height_ki = args.height_ki
+    cfg.height_kd = args.height_kd
+    cfg.height_i_clamp = args.height_i_clamp
     cfg.gas_torque = args.gas_torque
     cfg.wheel_ff = args.wheel_ff
     cfg.tau_leg_max = args.tau_leg_max
