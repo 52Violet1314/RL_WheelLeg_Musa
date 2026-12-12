@@ -171,6 +171,13 @@ def main():
     ap.add_argument("--height-kd", type=float, default=0.0)
     ap.add_argument("--height-i-clamp", type=float, default=0.05)
     ap.add_argument("--leg-len-res", type=float, default=0.0)
+    ap.add_argument("--mode-bit", action="store_true")
+    ap.add_argument("--mode", type=int, default=-1)
+    ap.add_argument("--wheel-speed-kp", type=float, default=0.0)
+    ap.add_argument("--wheel-speed-ki", type=float, default=0.0)
+    ap.add_argument("--wheel-speed-alpha", type=float, default=0.0)
+    ap.add_argument("--wheel-yaw-kp", type=float, default=0.0)
+    ap.add_argument("--wheel-yaw-ki", type=float, default=0.0)
     ap.add_argument("--device", default="musa:0")
     args = ap.parse_args()
 
@@ -178,6 +185,12 @@ def main():
 
     pts, s, waypoints = build_path(args.course)
     cfg = EnvCfg(nworld=1, xml=str(REPO / "assets/wheelbipe/wheelbipe_full_train.xml"), device=args.device)
+    cfg.mode_bit = args.mode_bit
+    cfg.wheel_speed_kp = args.wheel_speed_kp
+    cfg.wheel_speed_ki = args.wheel_speed_ki
+    cfg.wheel_speed_alpha = args.wheel_speed_alpha
+    cfg.wheel_yaw_kp = args.wheel_yaw_kp
+    cfg.wheel_yaw_ki = args.wheel_yaw_ki
     cfg.height_ff = True
     cfg.height_lock = True
     cfg.height_kp = args.height_kp
@@ -217,6 +230,10 @@ def main():
     env.height_s_prev[0] = 0.5 * (env.qpos[0, env.leg_qadr[2]] - env.qpos[0, env.leg_qadr[0]])
     env.cmd[:] = torch.tensor([[args.speed, 0.0, args.height]], device=env.device)
     env._pick_ref()
+    if args.mode >= 0:
+        env.mode[0] = args.mode
+    elif args.mode_bit:
+        env.mode[0] = 1 if args.course == "spin" else 0
     obs = env._obs()
 
     traj = []

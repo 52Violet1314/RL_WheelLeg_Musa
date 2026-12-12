@@ -80,6 +80,14 @@ class EnvCfg:
     w_spin_drift: float = 0.0
     w_spin_pos: float = 0.0
     spin_prob: float = 0.0
+    mode_bit: bool = False
+    mode_spin_prob: float = 0.5
+    mode_precision_prob: float = 0.0
+    wheel_speed_kp: float = 0.0
+    wheel_speed_ki: float = 0.0
+    wheel_speed_alpha: float = 0.0
+    wheel_yaw_kp: float = 0.0
+    wheel_yaw_ki: float = 0.0
     spin_yaw_max: float = 0.8
     leg_len_res: float = 0.0
     yaw_sweep_amp: float = 0.0

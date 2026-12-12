@@ -62,7 +62,21 @@ def train(cfg: TrainCfg):
 
     if cfg.resume:
         ckpt = torch.load(cfg.resume, map_location=env.device)
-        policy.load_state_dict(ckpt["policy"])
+        if ckpt["obs_dim"] != env.num_obs:
+            old = ckpt["policy"]
+            new = policy.state_dict()
+            for k in new:
+                if k in old and old[k].shape == new[k].shape:
+                    new[k].copy_(old[k])
+                elif k in old and old[k].shape[0] == new[k].shape[0] and old[k].shape[1] == new[k].shape[1] - 1:
+                    new[k][:, : old[k].shape[1]] = old[k]
+                    new[k][:, -1] = 0.0
+                else:
+                    print("skip resume key", k)
+            policy.load_state_dict(new)
+            print(f"padded obs {ckpt['obs_dim']} -> {env.num_obs} (mode bit zero-init)")
+        else:
+            policy.load_state_dict(ckpt["policy"])
         if cfg.reset_std:
             policy.log_std.data.fill_(torch.log(torch.tensor(cfg.ppo.init_noise_std)).item())
         print(f"resumed policy from {cfg.resume} (iter={ckpt.get('iter')})", flush=True)
@@ -210,8 +224,8 @@ def main():
         cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (0.0, 0.05)
-        cfg.env.cmd_yaw = (-0.8, 0.8)
+        cfg.env.cmd_vx = (0.1, 0.5)
+        cfg.env.cmd_yaw = (-0.5, 0.5)
         cfg.env.cmd_resample_steps = 40
         cfg.env.cmd_ramp = 0.15
         cfg.env.yaw_sweep_amp = 0.0
@@ -219,9 +233,17 @@ def main():
         cfg.env.w_spin_drift = 1000.0
         cfg.env.w_spin_pos = 2000.0
         cfg.env.spin_prob = 0.0
+        cfg.env.mode_bit = True
+        cfg.env.mode_spin_prob = 0.2
+        cfg.env.mode_precision_prob = 0.4
+        cfg.env.wheel_speed_kp = 60.0
+        cfg.env.wheel_speed_ki = 20.0
+        cfg.env.wheel_speed_alpha = 0.05
+        cfg.env.wheel_yaw_kp = 1.0
+        cfg.env.wheel_yaw_ki = 10.0
         cfg.env.leg_len_res = 0.0
-        cfg.env.cmd_yaw = (-0.8, 0.8)
-        cfg.env.cmd_height = (0.23, 0.23)
+        cfg.env.cmd_yaw = (-0.5, 0.5)
+        cfg.env.cmd_height = (0.21, 0.25)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2
@@ -230,13 +252,13 @@ def main():
         cfg.env.w_leg = 2.0
         cfg.env.leg_sigma = 0.1
         cfg.env.w_height = 0.2
-        cfg.env.w_yaw = 8.0
-        cfg.env.w_yaw_quad = 8.0
+        cfg.env.w_yaw = 10.0
+        cfg.env.w_yaw_quad = 10.0
         cfg.env.w_speed_floor = 0.0
         cfg.env.w_diff_reg = 10.0
         cfg.env.wheel_ff = 0.0
         cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_multi.npz")
-        cfg.env.w_ref_vx = 10.0
+        cfg.env.w_ref_vx = 15.0
         cfg.env.w_ref_h = 4.0
         cfg.env.w_ref_leg = 8.0
         cfg.env.w_ref_pitch = 50.0
@@ -256,9 +278,9 @@ def main():
         cfg.env.gas_torque = 15.0
         cfg.env.tau_leg_max = 20.0
         cfg.env.w_action_rate = 0.15
-        cfg.env.w_neg_vx = 20.0
-        cfg.env.w_vx_over = 200.0
-        cfg.env.w_vx_quad = 100.0
+        cfg.env.w_neg_vx = 50.0
+        cfg.env.w_vx_over = 300.0
+        cfg.env.w_vx_quad = 300.0
         cfg.env.w_over_turn = 300.0
         cfg.env.w_joint_vel = 0.01
         cfg.env.w_leg_quad = 3.0

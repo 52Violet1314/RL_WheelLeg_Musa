@@ -43,6 +43,13 @@ def main():
     ap.add_argument("--height-kd", type=float, default=0.0)
     ap.add_argument("--height-i-clamp", type=float, default=0.05)
     ap.add_argument("--leg-len-res", type=float, default=0.0)
+    ap.add_argument("--mode-bit", action="store_true")
+    ap.add_argument("--mode", type=int, default=-1)
+    ap.add_argument("--wheel-speed-kp", type=float, default=0.0)
+    ap.add_argument("--wheel-speed-ki", type=float, default=0.0)
+    ap.add_argument("--wheel-speed-alpha", type=float, default=0.0)
+    ap.add_argument("--wheel-yaw-kp", type=float, default=0.0)
+    ap.add_argument("--wheel-yaw-ki", type=float, default=0.0)
     ap.add_argument("--height-ff", action="store_true")
     ap.add_argument("--height-lock", action="store_true")
     ap.add_argument("--ref", default=str(REPO / "runs/lqr_ref/refs_h23.npz"))
@@ -52,6 +59,12 @@ def main():
 
     combos = list(itertools.product(args.vx, args.yaw, args.height))
     cfg = EnvCfg(nworld=len(combos), xml=str(REPO / "assets/wheelbipe/wheelbipe_full_train.xml"), device=args.device)
+    cfg.mode_bit = args.mode_bit
+    cfg.wheel_speed_kp = args.wheel_speed_kp
+    cfg.wheel_speed_ki = args.wheel_speed_ki
+    cfg.wheel_speed_alpha = args.wheel_speed_alpha
+    cfg.wheel_yaw_kp = args.wheel_yaw_kp
+    cfg.wheel_yaw_ki = args.wheel_yaw_ki
     cfg.ref_path = args.ref
     cfg.height_ff = args.height_ff
     cfg.height_lock = args.height_lock
@@ -73,6 +86,8 @@ def main():
     obs = env.reset_all()
     env.cmd[:] = cmd
     env._pick_ref()
+    if args.mode >= 0:
+        env.mode[:] = args.mode
     obs = env._obs()
 
     n = len(combos)
@@ -106,6 +121,8 @@ def main():
                 obs = env.reset_done(done)
                 env.cmd[:] = cmd
                 env._pick_ref()
+                if args.mode >= 0:
+                    env.mode[:] = args.mode
                 obs = env._obs()
 
     rollout(args.warmup)

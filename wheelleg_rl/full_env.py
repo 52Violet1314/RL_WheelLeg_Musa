@@ -65,7 +65,7 @@ class FullWheelbipeEnv:
         self.xmat = wp.to_torch(self.d.xmat)
 
         self.n = cfg.nworld
-        self.num_obs = 30
+        self.num_obs = 31 if cfg.mode_bit else 30
         self.num_act = 6
         self.use_graph = cfg.use_graph
         self.graph = None
@@ -131,6 +131,10 @@ class FullWheelbipeEnv:
         self.cmd_target = torch.zeros(self.n, 3, device=self.device)
         self.spin_active = torch.zeros(self.n, dtype=torch.bool, device=self.device)
         self.spin_anchor = torch.zeros(self.n, 2, device=self.device)
+        self.mode = torch.zeros(self.n, device=self.device)
+        self.speed_i = torch.zeros(self.n, device=self.device)
+        self.speed_corr = torch.zeros(self.n, device=self.device)
+        self.yaw_i = torch.zeros(self.n, device=self.device)
         self.qpos0 = torch.tensor(self.mjm.qpos0, dtype=torch.float32, device=self.device)
         # height -> (front1, rear1) joint-target feed-forward, from five-bar IK
         self._hff_h = torch.tensor(
@@ -261,6 +265,22 @@ class FullWheelbipeEnv:
         self.qacc_warmstart[idx] = 0.0
         self.qfrc_applied[idx] = 0.0
         self.time[idx] = 0.0
+        if self.cfg.mode_bit:
+            u = torch.rand(idx.numel(), device=self.device)
+            mode = torch.zeros(idx.numel(), device=self.device)
+            spin = u < self.cfg.mode_spin_prob
+            prec = (u >= self.cfg.mode_spin_prob) & (u < self.cfg.mode_spin_prob + self.cfg.mode_precision_prob)
+            mode[spin] = 1.0
+            mode[prec] = 2.0
+            self.mode[idx] = mode
+            if bool(spin.any()):
+                cmd[spin, 0] = 0.0
+                cmd[spin, 1] = torch.empty(int(spin.sum()), device=self.device).uniform_(
+                    -self.cfg.spin_yaw_max, self.cfg.spin_yaw_max
+                )
+            if bool(prec.any()):
+                cmd[prec, 0] = torch.empty(int(prec.sum()), device=self.device).uniform_(0.05, 0.30)
+                cmd[prec, 1] = torch.empty(int(prec.sum()), device=self.device).uniform_(-0.30, 0.30)
         self.cmd[idx] = cmd
         if hasattr(self, "ref_cmd"):
             self._pick_ref(idx)
@@ -274,6 +294,9 @@ class FullWheelbipeEnv:
         self.vx_phase[idx] = torch.empty(idx.numel(), device=self.device).uniform_(0.0, 2.0 * math.pi)
         self.cmd_vx_base[idx] = self.cmd[idx, 0]
         self.cmd_target[idx] = self.cmd[idx]
+        self.speed_i[idx] = 0.0
+        self.speed_corr[idx] = 0.0
+        self.yaw_i[idx] = 0.0
         self.spin_active[idx] = False
         self.spin_anchor[idx] = 0.0
         # start the length slew limiter at the IK pose length, not zero
@@ -323,10 +346,13 @@ class FullWheelbipeEnv:
             [self.cmd[:, 0], torch.zeros_like(self.cmd[:, 0]), self.cmd[:, 1]], dim=-1
         )
         height = self.cmd[:, 2:3] * 5.0
-        return torch.cat(
+        obs = torch.cat(
             [cmd_obs, height, angvel, grav, joint_pos, joint_vel[:, :4], joint_vel[:, 4:], self.prev_action, self.leg_ang - self.leg_trim],
             dim=-1,
         )
+        if self.cfg.mode_bit:
+            obs = torch.cat([obs, self.mode.unsqueeze(-1)], dim=-1)
+        return obs
 
     # ------------------------------------------------------------------- step
     def _torques(self, action: torch.Tensor) -> torch.Tensor:
@@ -379,7 +405,26 @@ class FullWheelbipeEnv:
                     leg_target = leg_target + torch.stack([-ext, -ext, ext, ext], dim=-1)
         tau_leg = self.cfg.leg_kp * (leg_target - q[:, self.leg_qadr]) - self.cfg.leg_kd * v[:, self.leg_dadr]
         tau_leg = tau_leg.clamp(-self.cfg.tau_leg_max, self.cfg.tau_leg_max)
-        wheel_target = (10.0 * a[:, 4:6] + self.cfg.wheel_ff * self.cmd[:, 0:1]).clamp(-100.0, 100.0)
+        wheel_target = 10.0 * a[:, 4:6] + self.cfg.wheel_ff * self.cmd[:, 0:1]
+        if self.cfg.wheel_speed_kp > 0.0 or self.cfg.wheel_speed_ki > 0.0:
+            vx_b = _body_linvel(q[:, 3:7], v[:, 0:3])[:, 0]
+            err = self.cmd[:, 0] - vx_b
+            self.speed_i.add_(err * self.cfg.control_dt).clamp_(-0.3, 0.3)
+            corr = self.cfg.wheel_speed_kp * err + self.cfg.wheel_speed_ki * self.speed_i
+            if self.cfg.wheel_speed_alpha > 0.0:
+                self.speed_corr.add_((corr - self.speed_corr) * self.cfg.wheel_speed_alpha)
+                corr = self.speed_corr
+            # only close the speed loop on straights; in turns the policy owns balance
+            gate = 1.0 - (self.cmd[:, 1].abs() / 0.1).clamp(0.0, 1.0)
+            wheel_target = wheel_target + (corr * gate).unsqueeze(-1)
+        if self.cfg.wheel_yaw_kp > 0.0 or self.cfg.wheel_yaw_ki > 0.0:
+            yerr = self.cmd[:, 1] - v[:, 5]
+            self.yaw_i.add_(yerr * self.cfg.control_dt).clamp_(-0.5, 0.5)
+            corr = self.cfg.wheel_yaw_kp * yerr + self.cfg.wheel_yaw_ki * self.yaw_i
+            wheel_target = torch.stack(
+                [wheel_target[:, 0] - corr, wheel_target[:, 1] + corr], dim=-1
+            )
+        wheel_target = wheel_target.clamp(-100.0, 100.0)
         tau_wheel = 0.2 * (wheel_target - v[:, self.wheel_dadr])
         tau_wheel = tau_wheel.clamp(-5.6, 5.6)
         ctrl = torch.zeros(self.n, 8, device=self.device)
@@ -499,7 +544,20 @@ class FullWheelbipeEnv:
                 self.cmd_target[idx, 0] = r(*c.cmd_vx)
                 self.cmd_target[idx, 1] = r(*c.cmd_yaw)
                 self.cmd_target[idx, 2] = r(*c.cmd_height)
-                if c.spin_prob > 0.0:
+                if c.mode_bit:
+                    spin = self.mode[idx] == 1.0
+                    prec = self.mode[idx] == 2.0
+                    if bool(spin.any()):
+                        si = idx[spin]
+                        self.cmd_target[si, 0] = 0.0
+                        self.cmd_target[si, 1] = torch.empty(si.numel(), device=self.device).uniform_(
+                            -c.spin_yaw_max, c.spin_yaw_max
+                        )
+                    if bool(prec.any()):
+                        pi = idx[prec]
+                        self.cmd_target[pi, 0] = torch.empty(pi.numel(), device=self.device).uniform_(0.05, 0.30)
+                        self.cmd_target[pi, 1] = torch.empty(pi.numel(), device=self.device).uniform_(-0.30, 0.30)
+                elif c.spin_prob > 0.0:
                     spinsel = torch.rand(m, device=self.device) < c.spin_prob
                     if bool(spinsel.any()):
                         si = idx[spinsel]
