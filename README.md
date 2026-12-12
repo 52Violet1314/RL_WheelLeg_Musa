@@ -714,3 +714,28 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 
 > pitch 参考学习把高速 pitch 压低了约 30–50%，速度基本保持；
 > S 0.3 仍会偏出，激进稳定点是 0.25。下一步可加时变参考/MPC 速度规划。
+
+### Stage C+ 续：时变参考 + S 速度规划 + 陀螺专项（v50/v52）
+
+**1. 时变参考**
+- 老师速度阶跃 0.2→0.4：最大加速度 2.14 m/s²
+- 老师高度阶跃 0.23→0.26：最大 0.35 m/s
+- 保存：`release/lqr_step_speed.npz`、`release/lqr_step_height.npz`
+- 路径速度规划加入曲率降速 + 加速度限制
+
+**2. S 弯参考速度规划**
+- 曲率降速：弯道 v_min，直道 v_max
+- v50_100 + `vmax=0.40`：**5.8 cm / 7.1 s**（恒定 0.4 会偏出；恒定 0.25 是 9.6 cm / 7.2 s）
+- 视频：[release/course_s_profile.mp4](release/course_s_profile.mp4)
+
+**3. 原地陀螺专项 v52**
+- 从 v47_50 纯旋转专项训练 60 iter，`w_spin_pos=2000`
+- v52_50：最大漂移 0.41 m，**最终 0.19–0.26 m**（v50 激进版是 0.59）
+- 视频：[release/course_spin_v52.mp4](release/course_spin_v52.mp4)
+- 权重：`release/full_v52_model_50.pt`
+
+**竞速/参考学习主策略**：v50_100 + 平滑 PID
+- 直线 0.6：0.9 cm / 3.3 s（`release/course_straight_profile.mp4`）
+- S 0.4 速度规划：5.8 cm / 7.1 s
+- pitch 0.006/0.026/0.052（0.2/0.3/0.4）
+- 权重：`release/full_v50_model_100.pt`

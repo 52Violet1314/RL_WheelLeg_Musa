@@ -150,6 +150,9 @@ def main():
     ap.add_argument("--ckpt", default=str(REPO / "runs/full_v37/model_100.pt"))
     ap.add_argument("--course", default="s", choices=["straight", "s", "mixed", "waypoints", "spin"])
     ap.add_argument("--spin-yaw", type=float, default=0.8)
+    ap.add_argument("--speed-profile", action="store_true")
+    ap.add_argument("--v-min", type=float, default=0.12)
+    ap.add_argument("--accel-limit", type=float, default=0.0)
     ap.add_argument("--speed", type=float, default=0.15)
     ap.add_argument("--lookahead", type=float, default=0.5)
     ap.add_argument("--steps", type=int, default=1100)
@@ -222,6 +225,7 @@ def main():
     wp_idx = 1
     wp_mode = "drive"
     stop_count = 0
+    v_prev = 0.0
     for _ in range(args.steps):
         x = float(env.qpos[0, 0])
         y = float(env.qpos[0, 1])
@@ -248,6 +252,8 @@ def main():
                     alpha = (alpha + math.pi) % (2.0 * math.pi) - math.pi
                     ycmd = max(-0.6, min(0.6, 2.0 * args.speed * math.sin(alpha) / max(min(1.0, dist), 0.25)))
                     vcmd = min(args.speed, max(0.04, 1.2 * dist))
+                    if args.speed_profile:
+                        vcmd = max(args.v_min, min(vcmd, args.speed * (1.0 - 0.7 * abs(ycmd) / 0.6)))
             elif wp_mode == "stop":
                 vcmd = 0.0
                 ycmd = 0.0
@@ -282,6 +288,12 @@ def main():
             alpha = (alpha + math.pi) % (2.0 * math.pi) - math.pi
             ycmd = max(-0.5, min(0.5, 2.0 * args.speed * math.sin(alpha) / args.lookahead))
             vcmd = args.speed
+            if args.speed_profile:
+                vcmd = max(args.v_min, args.speed * (1.0 - 0.7 * abs(ycmd) / 0.6))
+        if args.accel_limit > 0.0:
+            dv = args.accel_limit * cfg.control_dt
+            vcmd = max(v_prev - dv, min(v_prev + dv, vcmd))
+            v_prev = vcmd
         env.cmd[:] = torch.tensor([[vcmd, ycmd, hcmd]], device=env.device)
         with torch.no_grad():
             action = policy(obs)[0]
