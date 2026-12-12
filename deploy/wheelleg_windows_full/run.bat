@@ -7,5 +7,5 @@ if not exist .venv (
 ) else (
   call .venv\Scripts\activate
 )
-python play_full_cpu.py --vx 0.3
+python play_full_cpu.py --vx 0.2 --yaw 0.0 --height 0.23 %*
 pause

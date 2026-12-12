@@ -773,15 +773,17 @@ vx / yaw 指令，使实际值跟踪操作者目标。速度环不再直接改�
 - 代码：`wheelleg_rl/governor.py`
 - 演示/曲线：`scripts/governor_demo.py`
 - 权重：`release/full_v50_model_100.pt`
-- 参数：`kp_v=1.5, ki_v=1.5, kp_y=0.3, ki_y=0.3`，v 0–0.5，yaw ±0.8
+- 参数：`kp_v=1.0, ki_v=1.0, v_ff=1/1.45`，`kp_y=0.3, ki_y=5.0`，
+  v −0.1–0.5，yaw ±0.9
 
 | 测试 | 结果 |
 |---|---|
-| 速度 0.05/0.10/0.15/0.20/0.25/0.30/0.35/0.40 | **0.05/0.10/0.15/0.20/0.25/0.30/0.35/0.39** |
-| yaw ±0.6 / ±0.4 / ±0.2 / 0 | ∓0.56 / 0.39 / 0.19 / 0.01 |
-| 多速度 profile MAE | **0.057** |
-| 多 yaw profile MAE | **0.030** |
-| 腿摆 p95 | 0.11–0.13 |
+| 速度 0.05/0.10/0.20/0.30/0.40 | **0.053/0.100/0.196/0.293/0.379** |
+| yaw ±0.6 / ±0.3 / 0 | ∓0.591/0.597、∓0.297/0.299、0.002 |
+| 多速度 profile MAE | **0.046** |
+| 多 yaw profile MAE | **0.012** |
+| 直行 12 s 横向漂移 | **≤8 cm** |
+| 腿摆 p95 | 0.075–0.098 |
 | pitch | ≤0.04 |
 
 - 曲线：
@@ -797,12 +799,50 @@ vx / yaw 指令，使实际值跟踪操作者目标。速度环不再直接改�
 路径规划给出目标 vx/yaw，governor 调整给低层策略的指令，实测精确跟踪。
 
 - S 弯 vmax **0.55** + 曲率降速 + governor：
-  - **7.2 秒** 走完 2.5 m
+  - **7.4 秒** 走完 2.5 m
   - 横向误差 **7.6 cm**（max 12.9 cm）
   - 对比：原始策略 0.4 是 7.1 秒 / 5.9 cm；0.55 原始会失稳
 - 视频：[release/course_s_governor.mp4](release/course_s_governor.mp4)
-- 直线多速度 + governor：0.05–0.40 精确，多速度 profile MAE 0.057
-- yaw + governor：±0.6 精确，yaw profile MAE 0.030
+- 直线多速度 + governor：0.05–0.40 精确，多速度 profile MAE 0.046
+- yaw + governor：±0.6 精确，yaw profile MAE 0.012
 
 > 多点闭环（圆角方框）在 governor 下仍会冲出路线，暂未解决；
 > 当前可靠的是直线、S 弯、yaw 跟踪。
+
+## 部署包 v50 + governor（Windows CPU / 实机移植）
+
+**结论：不需要写 LQR。** 低层是 v50_100 RL 策略，高层是一个约 50 行的
+速度/yaw PI + 前馈 governor，高度是 PID + 五杆 IK 前馈。所有控制代码已抽成
+`deploy/wheelleg_windows_full/controller.py`，只依赖 NumPy，可直接移植到实机。
+
+- 目录：[deploy/wheelleg_windows_full](deploy/wheelleg_windows_full)
+- 一键下载：[release/wheelleg_deploy_v50.zip](release/wheelleg_deploy_v50.zip)（6 MB，含 meshes + 权重）
+- 说明：[deploy/wheelleg_windows_full/README.md](deploy/wheelleg_windows_full/README.md)
+- 权重：`policy_v50.onnx`（30 → 6，和 `release/full_v50_model_100.pt` 等价）
+- 控制栈：`controller.py`（governor + 高度 PID/IK + 腿/轮映射 + 30 维观测，仅 NumPy）
+- 播放器：`play_full_cpu.py`（37-body MuJoCo + ONNX Runtime）
+- 导出：`scripts/export_onnx.py`（任意 checkpoint → ONNX）
+- 双击：`run.bat`；WASD：`run_keyboard.bat`
+
+| 项目 | 部署参数 |
+|---|---|
+| 控制频率 | 50 Hz（sim dt 0.005 × frame_skip 4） |
+| 腿 PD | kp=60, kd=2, 限幅 ±20 N·m |
+| 轮 PD | kd=0.2, 限幅 ±5.6 N·m |
+| 气弹簧 | 15 N·m（rear2 关节） |
+| 高度 | kp=5, ki=2, kd=1, i_clamp=0.08，0.21–0.25 m |
+| 速度环 | kp=1.0, ki=1.0, v_ff=1/1.45, 输出 −0.1–0.5 m/s |
+| yaw 环 | kp=0.3, ki=5.0, yaw_ff=1.0, 输出 ±0.9 rad/s |
+
+实机只需要提供：IMU 四元数/角速度、4 个腿关节角/角速度、2 个轮速，
+50 Hz 调用 `controller.py` + ONNX，输出 4 个腿力矩 + 2 个轮力矩。
+限幅、急停、电压/电流保护仍需按实机电机驱动补。
+
+**已知限制**
+
+- 原地旋转未解决：vx=0 + yaw 指令仍会前向漂移 0.18–0.22 m/s；没有横向控制，
+  不能像 v54 spin 模式那样锁位置。
+- 速度 0.05 m/s 是外推点（训练主范围 0.1–0.5），实测 0.053；
+  建议实机先跑 0.1–0.4。
+- S 弯、直线、yaw 已闭环验证；多点闭环仍会冲出路线。
+- 仿真到实机仍有摩擦、间隙、IMU 延迟、气弹簧力曲线差异，需要实机再标定。
