@@ -30,8 +30,9 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 
 from wheelleg_rl.config import EnvCfg, PpoCfg
-from wheelleg_rl.env import _quat_from_euler
+from wheelleg_rl.env import _quat_from_euler, _body_linvel
 from wheelleg_rl.full_env import FullWheelbipeEnv
+from wheelleg_rl.governor import SpeedYawGovernor
 from wheelleg_rl.ppo import ActorCritic
 
 
@@ -153,6 +154,11 @@ def main():
     ap.add_argument("--speed-profile", action="store_true")
     ap.add_argument("--v-min", type=float, default=0.12)
     ap.add_argument("--accel-limit", type=float, default=0.0)
+    ap.add_argument("--governor", action="store_true")
+    ap.add_argument("--gov-kp-v", type=float, default=1.5)
+    ap.add_argument("--gov-ki-v", type=float, default=1.5)
+    ap.add_argument("--gov-kp-y", type=float, default=0.3)
+    ap.add_argument("--gov-ki-y", type=float, default=0.3)
     ap.add_argument("--speed", type=float, default=0.15)
     ap.add_argument("--lookahead", type=float, default=0.5)
     ap.add_argument("--steps", type=int, default=1100)
@@ -235,6 +241,13 @@ def main():
     elif args.mode_bit:
         env.mode[0] = 1 if args.course == "spin" else 0
     obs = env._obs()
+    gov = None
+    if args.governor:
+        gov = SpeedYawGovernor(
+            kp_v=args.gov_kp_v, ki_v=args.gov_ki_v, kp_y=args.gov_kp_y, ki_y=args.gov_ki_y,
+            v_min=0.0, v_max=0.6, yaw_max=0.9,
+        )
+        gov.reset(1, env.device)
 
     traj = []
     cerrs = []
@@ -311,7 +324,14 @@ def main():
             dv = args.accel_limit * cfg.control_dt
             vcmd = max(v_prev - dv, min(v_prev + dv, vcmd))
             v_prev = vcmd
-        env.cmd[:] = torch.tensor([[vcmd, ycmd, hcmd]], device=env.device)
+        target_cmd = torch.tensor([[vcmd, ycmd, hcmd]], device=env.device)
+        if gov is not None:
+            vx_now = _body_linvel(env.qpos[:, 3:7], env.qvel[:, 0:3])[:, 0]
+            wz_now = env.qvel[:, 5]
+            env.cmd[:] = gov.step(target_cmd, vx_now, wz_now)
+            obs = env._obs()
+        else:
+            env.cmd[:] = target_cmd
         with torch.no_grad():
             action = policy(obs)[0]
         obs, rew, term, timeout = env.step(action)

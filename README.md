@@ -790,3 +790,19 @@ vx / yaw 指令，使实际值跟踪操作者目标。速度环不再直接改�
 
 > 这就是“不快不慢 + yaw 准 + 腿不崩”的解。低层目前是 RL 姿态策略；
 > 以后可以换成你的 LQR/VMC 低层，governor 接口不用变。
+
+### Governor 用于 S 弯/曲线
+
+`render_course.py --governor` 把高层速度/yaw governor 接到路径跟随器：
+路径规划给出目标 vx/yaw，governor 调整给低层策略的指令，实测精确跟踪。
+
+- S 弯 vmax **0.55** + 曲率降速 + governor：
+  - **7.2 秒** 走完 2.5 m
+  - 横向误差 **7.6 cm**（max 12.9 cm）
+  - 对比：原始策略 0.4 是 7.1 秒 / 5.9 cm；0.55 原始会失稳
+- 视频：[release/course_s_governor.mp4](release/course_s_governor.mp4)
+- 直线多速度 + governor：0.05–0.40 精确，多速度 profile MAE 0.057
+- yaw + governor：±0.6 精确，yaw profile MAE 0.030
+
+> 多点闭环（圆角方框）在 governor 下仍会冲出路线，暂未解决；
+> 当前可靠的是直线、S 弯、yaw 跟踪。
