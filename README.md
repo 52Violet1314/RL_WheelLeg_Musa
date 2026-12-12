@@ -764,3 +764,29 @@ v50_100 的 30 维权重用零列 padding 加载，再从 v50_100 微调。
 
 - 权重：`release/full_v54_model_150.pt`（模式位/精度最佳）、`release/full_v55_last.pt`（PI 训练版）
 - 代码：31 维模式位、speed/yaw PI、eval/render `--mode`/`--mode-bit`/PI 参数
+
+## 分层控制：高层速度/yaw governor（成功）
+
+**架构**：低层保留 v50_100 做姿态/腿长/平衡；高层 PI governor 调整给策略的
+vx / yaw 指令，使实际值跟踪操作者目标。速度环不再直接改轮子，避免和腿姿态打架。
+
+- 代码：`wheelleg_rl/governor.py`
+- 演示/曲线：`scripts/governor_demo.py`
+- 权重：`release/full_v50_model_100.pt`
+- 参数：`kp_v=1.5, ki_v=1.5, kp_y=0.3, ki_y=0.3`，v 0–0.5，yaw ±0.8
+
+| 测试 | 结果 |
+|---|---|
+| 速度 0.05/0.10/0.15/0.20/0.25/0.30/0.35/0.40 | **0.05/0.10/0.15/0.20/0.25/0.30/0.35/0.39** |
+| yaw ±0.6 / ±0.4 / ±0.2 / 0 | ∓0.56 / 0.39 / 0.19 / 0.01 |
+| 多速度 profile MAE | **0.057** |
+| 多 yaw profile MAE | **0.030** |
+| 腿摆 p95 | 0.11–0.13 |
+| pitch | ≤0.04 |
+
+- 曲线：
+  - 速度跟踪：[release/governor_speed.png](release/governor_speed.png)
+  - yaw 跟踪：[release/governor_yaw.png](release/governor_yaw.png)
+
+> 这就是“不快不慢 + yaw 准 + 腿不崩”的解。低层目前是 RL 姿态策略；
+> 以后可以换成你的 LQR/VMC 低层，governor 接口不用变。
