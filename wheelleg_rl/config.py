@@ -61,9 +61,11 @@ class EnvCfg:
     w_ref_vx: float = 5.0
     w_ref_h: float = 1.0
     w_ref_leg: float = 3.0
+    w_ref_pitch: float = 0.0
     ref_vx_sigma: float = 0.05
     ref_h_sigma: float = 0.0025
     ref_leg_sigma: float = 0.1
+    ref_pitch_sigma: float = 0.01
     w_h_quad: float = 0.0
     height_ff: bool = False
     tau_leg_max: float = 20.0

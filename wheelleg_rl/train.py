@@ -210,7 +210,7 @@ def main():
         cfg.ppo.entropy_coef = args.entropy
     if cfg.full:
         cfg.curriculum = False
-        cfg.env.cmd_vx = (0.25, 0.5)
+        cfg.env.cmd_vx = (0.2, 0.4)
         cfg.env.cmd_yaw = (-0.5, 0.5)
         cfg.env.cmd_resample_steps = 40
         cfg.env.cmd_ramp = 0.15
@@ -221,7 +221,7 @@ def main():
         cfg.env.spin_prob = 0.10
         cfg.env.leg_len_res = 0.0
         cfg.env.cmd_yaw = (-0.5, 0.5)
-        cfg.env.cmd_height = (0.23, 0.23)
+        cfg.env.cmd_height = (0.21, 0.25)
         cfg.env.w_vx = 0.5
         cfg.env.vx_sigma = 0.15
         cfg.env.w_alive = 0.2
@@ -235,10 +235,12 @@ def main():
         cfg.env.w_speed_floor = 0.0
         cfg.env.w_diff_reg = 10.0
         cfg.env.wheel_ff = 0.0
-        cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_h23.npz")
-        cfg.env.w_ref_vx = 12.0
+        cfg.env.ref_path = str(ROOT / "runs" / "lqr_ref" / "refs_multi.npz")
+        cfg.env.w_ref_vx = 10.0
         cfg.env.w_ref_h = 4.0
         cfg.env.w_ref_leg = 8.0
+        cfg.env.w_ref_pitch = 50.0
+        cfg.env.ref_pitch_sigma = 0.01
         cfg.env.ref_vx_sigma = 0.15
         cfg.env.ref_h_sigma = 0.01
         cfg.env.w_h_quad = 100.0
@@ -250,7 +252,7 @@ def main():
         cfg.env.height_ki = 2.0
         cfg.env.height_kd = 1.0
         cfg.env.height_i_clamp = 0.08
-        cfg.env.w_pitch_quad = 300.0
+        cfg.env.w_pitch_quad = 100.0
         cfg.env.gas_torque = 15.0
         cfg.env.tau_leg_max = 20.0
         cfg.env.w_action_rate = 0.15

@@ -186,6 +186,12 @@ class FullWheelbipeEnv:
             # exceed the commanded speed
             self.ref_vx = torch.minimum(self.ref_vx, self.ref_cmd)
             self.ref_h = torch.tensor(d["height"], dtype=torch.float32, device=self.device)
+            self.ref_height_cmd = torch.tensor(
+                d["height_cmd"] if "height_cmd" in d else d["height"], dtype=torch.float32, device=self.device
+            )
+            self.ref_pitch = torch.tensor(
+                d["pitch"] if "pitch" in d else np.zeros_like(d["height"]), dtype=torch.float32, device=self.device
+            )
             # teacher theta uses atan2(x,-z); full env uses atan2(-x,-z)
             self.ref_theta = -torch.tensor(
                 np.stack([d["theta_l"], d["theta_r"]], axis=1), dtype=torch.float32, device=self.device
@@ -209,10 +215,13 @@ class FullWheelbipeEnv:
     def _pick_ref(self, idx=None) -> None:
         if self.ref is None and not hasattr(self, "ref_cmd"):
             return
+        dv = (self.cmd[:, 0:1] - self.ref_cmd.unsqueeze(0)).abs()
+        dh = (self.cmd[:, 2:3] - self.ref_height_cmd.unsqueeze(0)).abs()
+        dist = dv * 2.0 + dh * 10.0
         if idx is None:
-            self.ref_idx[:] = (self.cmd[:, 0:1] - self.ref_cmd.unsqueeze(0)).abs().argmin(dim=1)
+            self.ref_idx[:] = dist.argmin(dim=1)
         else:
-            self.ref_idx[idx] = (self.cmd[idx, 0:1] - self.ref_cmd.unsqueeze(0)).abs().argmin(dim=1)
+            self.ref_idx[idx] = dist[idx].argmin(dim=1)
 
     def _sample_initial(self, n: int):
         c = self.cfg
@@ -422,7 +431,7 @@ class FullWheelbipeEnv:
         rew = rew + c.w_height * torch.exp(-((h - self.cmd[:, 2]) ** 2) / 0.0025)
         rew = rew + c.w_upright * torch.clamp(1.0 - (grav[:, 0] ** 2 + grav[:, 1] ** 2) / 0.2, 0.0, 1.0)
         if hasattr(self, "ref_cmd"):
-            rv = self.ref_vx[self.ref_idx]
+            rv = torch.minimum(self.ref_vx[self.ref_idx], self.cmd[:, 0])
             rh = self.cmd[:, 2]
             rt = self.ref_theta[self.ref_idx]
             rew = rew + c.w_ref_vx * torch.exp(-((vx - rv) ** 2) / c.ref_vx_sigma)
@@ -430,6 +439,9 @@ class FullWheelbipeEnv:
             rew = rew + c.w_ref_leg * torch.exp(
                 -((self.leg_ang[:, 0] - rt[:, 0]) ** 2 + (self.leg_ang[:, 1] - rt[:, 1]) ** 2) / c.ref_leg_sigma
             )
+            if c.w_ref_pitch > 0.0:
+                rp = self.ref_pitch[self.ref_idx]
+                rew = rew + c.w_ref_pitch * torch.exp(-((pitch - rp) ** 2) / c.ref_pitch_sigma)
         if c.w_h_quad > 0.0:
             rew = rew - c.w_h_quad * (h - self.cmd[:, 2]) ** 2
         if c.w_pitch_quad > 0.0:

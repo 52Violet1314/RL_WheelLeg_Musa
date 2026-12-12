@@ -685,3 +685,32 @@ yaw 方向正确、基本对称；幅值约为指令的 50–60%。
 
 > 激进版把直线/S 速度拉满、高度抖动压到 1 cm；代价是原地陀螺漂移变大。
 > 要“又激进又原地稳”，下一步需要把旋转位置的权重再提高并单独课程训练。
+
+## Stage C+：MPC/LQR 参考学习（v50）
+
+**老师只提供任务空间参考，不克隆动作。**
+
+- 老师：`teacher/sim_lqr.py`，平地，3 个高度（0.20/0.23/0.26）× 4 个速度（0/0.2/0.3/0.4）
+- 参考：vx、底盘高度、左右虚拟腿角、pitch、roll
+- 学生按 `(cmd_vx, height)` 最近邻选参考，`ref_vx` clip 到指令，新增 `pitch_ref` 奖励
+- 从 v49_200 微调 150 iter，lr 1e-5，平滑 PID，速度 0.2–0.4、高度 0.21–0.25
+
+| 指标 | v49_200 | **v50_100** |
+|---|---|---|
+| vx @ cmd 0.2/0.3/0.4 | 0.44/0.60 左右 | **0.32 / 0.45 / 0.60** |
+| pitch @ cmd 0.2/0.3/0.4 | 0.06–0.10 | **0.006 / 0.026 / 0.052** |
+| 高度峰峰 | 1.0 cm | 1.0 cm |
+| S 弯（稳定点） | 0.3 命令：8.5 cm / 6.7 s | **0.25 命令：9.6 cm / 7.2 s** |
+| 直线 0.6 | 0.7 cm / 4 s | **0.9 cm / 3.3 s** |
+| 陀螺漂移 | 0.59 m | 0.59 m |
+
+- 视频：
+  - 参考学习 S：[release/course_s_ref.mp4](release/course_s_ref.mp4)
+  - 参考学习直线：[release/course_straight_ref.mp4](release/course_straight_ref.mp4)
+  - 参考学习陀螺：[release/course_spin_ref.mp4](release/course_spin_ref.mp4)
+- 权重：`release/full_v50_model_100.pt`
+- 参考库：`release/lqr_refs_multi.npz`
+- 采集脚本：`scripts/collect_lqr_refs_multi.py`
+
+> pitch 参考学习把高速 pitch 压低了约 30–50%，速度基本保持；
+> S 0.3 仍会偏出，激进稳定点是 0.25。下一步可加时变参考/MPC 速度规划。
