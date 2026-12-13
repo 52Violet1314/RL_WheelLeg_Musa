@@ -120,6 +120,8 @@ class FullWheelbipeEnv:
         self.leg_trim = torch.tensor(trims, dtype=torch.float32, device=self.device)
 
         self.prev_leg_ang = self.leg_trim.repeat(self.n, 1).clone()
+        self.leg_target = torch.zeros(self.n, 4, device=self.device)
+        self.wheel_target = torch.zeros(self.n, 2, device=self.device)
         self.height_i = torch.zeros(self.n, device=self.device)
         self.height_e_prev = torch.zeros(self.n, device=self.device)
         self.leg_target_ang_prev = torch.zeros(self.n, 2, device=self.device)
@@ -255,6 +257,11 @@ class FullWheelbipeEnv:
         qvel = 0.01 * torch.randn(n, self.mjm.nv, device=self.device)
         qvel[:, 0:3] *= 0.2
         qvel[:, 3:6] *= 0.2
+        if self.cfg.init_vx_frac > 0.0:
+            v0 = cmd[:, 0] * self.cfg.init_vx_frac
+            qvel[:, 0] = v0 * torch.cos(yaw)
+            qvel[:, 1] = v0 * torch.sin(yaw)
+            qvel[:, self.wheel_dadr] = (v0 / 0.06).unsqueeze(-1)
         return qpos, qvel, cmd
 
     def _write_initial(self, idx: torch.Tensor):
@@ -403,9 +410,8 @@ class FullWheelbipeEnv:
                 if self.cfg.height_kp > 0.0:
                     ext = (self.cfg.height_kp * (self.cmd[:, 2] - q[:, 2])).clamp(-0.6, 0.6)
                     leg_target = leg_target + torch.stack([-ext, -ext, ext, ext], dim=-1)
-        tau_leg = self.cfg.leg_kp * (leg_target - q[:, self.leg_qadr]) - self.cfg.leg_kd * v[:, self.leg_dadr]
-        tau_leg = tau_leg.clamp(-self.cfg.tau_leg_max, self.cfg.tau_leg_max)
-        wheel_target = 10.0 * a[:, 4:6] + self.cfg.wheel_ff * self.cmd[:, 0:1]
+        self.leg_target.copy_(leg_target)
+        wheel_target = 10.0 * self.cfg.wheel_action_scale * a[:, 4:6] + self.cfg.wheel_ff * self.cmd[:, 0:1]
         if self.cfg.wheel_speed_kp > 0.0 or self.cfg.wheel_speed_ki > 0.0:
             vx_b = _body_linvel(q[:, 3:7], v[:, 0:3])[:, 0]
             err = self.cmd[:, 0] - vx_b
@@ -425,7 +431,20 @@ class FullWheelbipeEnv:
                 [wheel_target[:, 0] - corr, wheel_target[:, 1] + corr], dim=-1
             )
         wheel_target = wheel_target.clamp(-100.0, 100.0)
-        tau_wheel = 0.2 * (wheel_target - v[:, self.wheel_dadr])
+        self.wheel_target.copy_(wheel_target)
+        return self._pd_ctrl()
+
+    def _pd_ctrl(self) -> torch.Tensor:
+        """800 Hz PD layer from the held 50 Hz targets."""
+        q = self.qpos
+        v = self.qvel
+        tau_leg = self.cfg.leg_kp * (self.leg_target - q[:, self.leg_qadr]) - self.cfg.leg_kd * v[:, self.leg_dadr]
+        tau_leg = tau_leg.clamp(-self.cfg.tau_leg_max, self.cfg.tau_leg_max)
+        tau_wheel = 0.2 * (self.wheel_target - v[:, self.wheel_dadr])
+        if self.cfg.pitch_damp_kp > 0.0 or self.cfg.pitch_damp_kd > 0.0:
+            _, pitch = _roll_pitch(q[:, 3:7])
+            corr = -self.cfg.pitch_damp_kp * pitch - self.cfg.pitch_damp_kd * v[:, 4]
+            tau_wheel = tau_wheel + corr.unsqueeze(-1)
         tau_wheel = tau_wheel.clamp(-5.6, 5.6)
         ctrl = torch.zeros(self.n, 8, device=self.device)
         ctrl[:, self.ctrl_wheel_idx] = tau_wheel
@@ -445,7 +464,15 @@ class FullWheelbipeEnv:
             self.qfrc_applied[:, self.rear2_dadr] = self.cfg.gas_torque
 
         torch.musa.synchronize()
-        if self.graph is not None:
+        if c.pd_every_substep:
+            # 800 Hz PD layer, 50 Hz policy / height target.
+            for _ in range(c.frame_skip):
+                self.ctrl.copy_(self._pd_ctrl())
+                if self.graph is not None:
+                    self.wp.capture_launch(self.graph)
+                else:
+                    self.mjw.step(self.m, self.d)
+        elif self.graph is not None:
             for _ in range(c.frame_skip):
                 self.wp.capture_launch(self.graph)
         else:

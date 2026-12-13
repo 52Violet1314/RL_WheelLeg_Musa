@@ -159,6 +159,8 @@ def main():
     ap.add_argument("--gov-ki-v", type=float, default=1.5)
     ap.add_argument("--gov-kp-y", type=float, default=0.3)
     ap.add_argument("--gov-ki-y", type=float, default=0.3)
+    ap.add_argument("--gov-v-min", type=float, default=0.0)
+    ap.add_argument("--gov-v-max", type=float, default=0.6)
     ap.add_argument("--speed", type=float, default=0.15)
     ap.add_argument("--lookahead", type=float, default=0.5)
     ap.add_argument("--steps", type=int, default=1100)
@@ -185,6 +187,8 @@ def main():
     ap.add_argument("--wheel-yaw-kp", type=float, default=0.0)
     ap.add_argument("--wheel-yaw-ki", type=float, default=0.0)
     ap.add_argument("--device", default="musa:0")
+    ap.add_argument("--pd-hz", type=float, default=0.0)
+    ap.add_argument("--control-hz", type=float, default=50.0)
     args = ap.parse_args()
 
     import mujoco
@@ -207,6 +211,11 @@ def main():
     cfg.leg_len_res = args.leg_len_res
     cfg.gas_torque = args.gas_torque
     cfg.wheel_ff = args.wheel_ff
+    if args.pd_hz > 0.0:
+        cfg.sim_dt = 1.0 / args.pd_hz
+        cfg.frame_skip = max(1, int(round(args.pd_hz / args.control_hz)))
+        cfg.pd_every_substep = True
+        print(f"PD={args.pd_hz:.0f} Hz policy={1.0 / (cfg.sim_dt * cfg.frame_skip):.1f} Hz", flush=True)
     env = FullWheelbipeEnv(cfg)
 
     ck = torch.load(args.ckpt, map_location=env.device)
@@ -245,7 +254,7 @@ def main():
     if args.governor:
         gov = SpeedYawGovernor(
             kp_v=args.gov_kp_v, ki_v=args.gov_ki_v, kp_y=args.gov_kp_y, ki_y=args.gov_ki_y,
-            v_min=0.0, v_max=0.6, yaw_max=0.9,
+            v_min=args.gov_v_min, v_max=args.gov_v_max, yaw_max=0.9,
         )
         gov.reset(1, env.device)
 

@@ -36,6 +36,9 @@ def main():
     ap.add_argument("--steps", type=int, default=500)
     ap.add_argument("--warmup", type=int, default=0)
     ap.add_argument("--wheel-ff", type=float, default=0.0)
+    ap.add_argument("--wheel-scale", type=float, default=1.0)
+    ap.add_argument("--pitch-damp-kp", type=float, default=0.0)
+    ap.add_argument("--pitch-damp-kd", type=float, default=0.0)
     ap.add_argument("--tau-leg-max", type=float, default=20.0)
     ap.add_argument("--gas-torque", type=float, default=15.0)
     ap.add_argument("--height-kp", type=float, default=10.0)
@@ -55,6 +58,8 @@ def main():
     ap.add_argument("--ref", default=str(REPO / "runs/lqr_ref/refs_h23.npz"))
     ap.add_argument("--device", default="musa:0")
     ap.add_argument("--summary-only", action="store_true")
+    ap.add_argument("--pd-hz", type=float, default=0.0, help="800 for real-robot PD rate")
+    ap.add_argument("--control-hz", type=float, default=50.0)
     args = ap.parse_args()
 
     combos = list(itertools.product(args.vx, args.yaw, args.height))
@@ -75,7 +80,18 @@ def main():
     cfg.leg_len_res = args.leg_len_res
     cfg.gas_torque = args.gas_torque
     cfg.wheel_ff = args.wheel_ff
+    cfg.wheel_action_scale = args.wheel_scale
+    cfg.pitch_damp_kp = args.pitch_damp_kp
+    cfg.pitch_damp_kd = args.pitch_damp_kd
     cfg.tau_leg_max = args.tau_leg_max
+    if args.pd_hz > 0.0:
+        cfg.sim_dt = 1.0 / args.pd_hz
+        cfg.frame_skip = max(1, int(round(args.pd_hz / args.control_hz)))
+        cfg.pd_every_substep = True
+        print(
+            f"PD={args.pd_hz:.0f} Hz policy={1.0 / (cfg.sim_dt * cfg.frame_skip):.1f} Hz",
+            flush=True,
+        )
     env = FullWheelbipeEnv(cfg)
     ck = torch.load(args.ckpt, map_location=env.device)
     policy = ActorCritic(ck["obs_dim"], ck["act_dim"], PpoCfg()).to(env.device)

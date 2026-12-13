@@ -46,6 +46,56 @@ def _apply_full_curriculum(env, it: int, total: int) -> None:
         env.cfg.cmd_height = (0.21, 0.25)
 
 
+def _set_speed_terms(env, hi: float) -> None:
+    """Relax only the speed terms as the envelope grows."""
+    cfg = getattr(env, "cfg", env)
+    if hi <= 1.0:
+        cfg.ref_vx_sigma = 0.15
+        cfg.w_ref_vx = 15.0
+        cfg.w_vx_quad = 300.0
+        cfg.w_vx_over = 300.0
+        cfg.w_action_rate = 0.12
+    elif hi <= 3.0:
+        cfg.ref_vx_sigma = 0.25
+        cfg.w_ref_vx = 12.0
+        cfg.w_vx_quad = 150.0
+        cfg.w_vx_over = 150.0
+        cfg.w_action_rate = 0.10
+    else:
+        cfg.ref_vx_sigma = 0.30
+        cfg.w_ref_vx = 10.0
+        cfg.w_vx_quad = 100.0
+        cfg.w_vx_over = 100.0
+        cfg.w_action_rate = 0.08
+
+
+def _apply_speed_curriculum(env, it: int, total: int, vmax: float) -> None:
+    """Widen the speed envelope 0.6 -> 1 -> 2 -> 3 -> vmax m/s.
+
+    The pose/reference rewards stay dominant; only the speed tracking terms
+    are relaxed at high speed so their gradients do not saturate.
+    """
+    frac = it / max(total, 1)
+    stages = [(0.16, 0.6), (0.32, 1.0), (0.52, 2.0), (0.76, 3.0), (1.01, vmax)]
+    stage = 0
+    for i, (edge, _) in enumerate(stages):
+        if frac < edge:
+            stage = i
+            break
+    hi = min(stages[stage][1], vmax)
+    env.cfg.cmd_vx = (0.1, hi)
+    env.cfg.cmd_yaw = (-0.15, 0.15) if hi <= 2.5 else (-0.25, 0.25)
+    env.cfg.cmd_height = (0.21, 0.25)
+    _set_speed_terms(env, hi)
+    if getattr(env, "_speed_stage", -1) != stage:
+        env._speed_stage = stage
+        print(
+            f"[speed curriculum] stage={stage} vx=0.1..{hi:.2f} "
+            f"yaw=+-{env.cfg.cmd_yaw[1]:.2f} sigma={env.cfg.ref_vx_sigma:.2f}",
+            flush=True,
+        )
+
+
 def train(cfg: TrainCfg):
     torch.manual_seed(cfg.seed)
     torch.musa.manual_seed(cfg.seed)
@@ -110,11 +160,17 @@ def train(cfg: TrainCfg):
             _apply_curriculum(env, it)
         if cfg.cmd_curriculum:
             _apply_full_curriculum(env, it, cfg.max_iterations)
+        if cfg.speed_curriculum:
+            _apply_speed_curriculum(env, it, cfg.max_iterations, cfg.speed_max)
         buf.step = 0
         for _ in range(n_steps):
             with torch.no_grad():
                 action, logp, value = policy.act(obs)
             next_obs, rew, terminated, timeout = env.step(action)
+            if cfg.reward_scale != 1.0:
+                rew = rew * cfg.reward_scale
+            if cfg.reward_clip > 0.0:
+                rew = rew.clamp(-cfg.reward_clip, cfg.reward_clip)
             with torch.no_grad():
                 next_value = policy.value(next_obs)
             buf.add(obs, action, logp, value, next_value, rew, terminated)
@@ -148,7 +204,10 @@ def train(cfg: TrainCfg):
                 a = adv_flat[sl]
                 surr = torch.min(ratio * a, torch.clamp(ratio, 1 - cfg.ppo.clip_param, 1 + cfg.ppo.clip_param) * a)
                 actor_loss = -surr.mean()
-                value_loss = ((values - ret_flat[sl]) ** 2).mean()
+                if cfg.value_huber:
+                    value_loss = torch.nn.functional.smooth_l1_loss(values, ret_flat[sl])
+                else:
+                    value_loss = ((values - ret_flat[sl]) ** 2).mean()
                 loss = actor_loss + cfg.ppo.value_loss_coef * value_loss - cfg.ppo.entropy_coef * entropy.mean()
                 optim.zero_grad(set_to_none=True)
                 loss.backward()
@@ -208,6 +267,28 @@ def main():
     ap.add_argument("--lr", type=float, default=None)
     ap.add_argument("--entropy", type=float, default=None)
     ap.add_argument("--cmd-curriculum", action="store_true", help="stage full-model command range: 0.15 -> 0.25 -> 0.4")
+    ap.add_argument("--speed-curriculum", action="store_true", help="stage speed 0.6 -> 1 -> 2 -> 3 -> speed-max")
+    ap.add_argument("--speed-max", type=float, default=4.0)
+    ap.add_argument("--vx-min", type=float, default=0.1)
+    ap.add_argument("--vx-max", type=float, default=None, help="fixed speed stage, e.g. 0.6 / 1 / 2 / 3 / 4")
+    ap.add_argument("--yaw-max", type=float, default=None, help="fixed yaw range override")
+    ap.add_argument("--reward-scale", type=float, default=1.0)
+    ap.add_argument("--reward-clip", type=float, default=0.0)
+    ap.add_argument("--value-coef", type=float, default=None)
+    ap.add_argument("--value-huber", action="store_true")
+    ap.add_argument("--speed-floor", type=float, default=None)
+    ap.add_argument("--ref-vx-sigma", type=float, default=None)
+    ap.add_argument("--w-ref-vx", type=float, default=None)
+    ap.add_argument("--w-vx-quad", type=float, default=None)
+    ap.add_argument("--w-vx-over", type=float, default=None)
+    ap.add_argument("--wheel-scale", type=float, default=None)
+    ap.add_argument("--wheel-ff", type=float, default=None)
+    ap.add_argument("--init-vx-frac", type=float, default=None)
+    ap.add_argument("--resample-steps", type=int, default=None)
+    ap.add_argument("--cmd-ramp", type=float, default=None)
+    ap.add_argument("--ref", default=None, help="override reference npz")
+    ap.add_argument("--pd-hz", type=float, default=0.0, help="800 for real-robot PD rate; 0 keeps old behavior")
+    ap.add_argument("--control-hz", type=float, default=50.0, help="policy / height loop rate")
     args = ap.parse_args()
 
     cfg = TrainCfg(experiment=args.exp, max_iterations=args.iterations, save_interval=args.save_interval)
@@ -218,6 +299,11 @@ def main():
     cfg.tensorboard = args.tb
     cfg.full = args.full
     cfg.cmd_curriculum = args.cmd_curriculum
+    cfg.reward_scale = args.reward_scale
+    cfg.reward_clip = args.reward_clip
+    if args.value_coef is not None:
+        cfg.ppo.value_loss_coef = args.value_coef
+    cfg.value_huber = args.value_huber
     if args.lr is not None:
         cfg.ppo.learning_rate = args.lr
     if args.entropy is not None:
@@ -286,6 +372,84 @@ def main():
         cfg.env.w_leg_quad = 3.0
         cfg.env.w_leg_rate = 1.0
         cfg.env.w_start_att = 0.0
+    if args.speed_curriculum:
+        cfg.speed_curriculum = True
+        cfg.speed_max = args.speed_max
+        cfg.env.mode_bit = False
+        cfg.env.mode_spin_prob = 0.0
+        cfg.env.mode_precision_prob = 0.0
+        cfg.env.spin_prob = 0.0
+        cfg.env.cmd_resample_steps = 200
+        cfg.env.cmd_ramp = 0.08
+        cfg.env.cmd_vx = (0.1, min(0.6, args.speed_max))
+        cfg.env.cmd_yaw = (-0.15, 0.15)
+        cfg.env.cmd_height = (0.21, 0.25)
+        cfg.env.w_action_rate = 0.12
+        print(
+            f"speed curriculum enabled: max={args.speed_max:.1f} m/s, "
+            f"resample=200 steps, mode_bit=False",
+            flush=True,
+        )
+    if args.vx_max is not None:
+        cfg.speed_curriculum = False
+        hi = float(args.vx_max)
+        cfg.env.mode_bit = False
+        cfg.env.mode_spin_prob = 0.0
+        cfg.env.mode_precision_prob = 0.0
+        cfg.env.spin_prob = 0.0
+        cfg.env.cmd_resample_steps = 200
+        cfg.env.cmd_ramp = 0.08
+        cfg.env.cmd_vx = (float(args.vx_min), hi)
+        if hi <= 0.3:
+            cfg.env.cmd_yaw = (0.0, 0.0)
+        elif hi <= 2.5:
+            cfg.env.cmd_yaw = (-0.15, 0.15)
+        else:
+            cfg.env.cmd_yaw = (-0.25, 0.25)
+        if args.yaw_max is not None:
+            cfg.env.cmd_yaw = (-float(args.yaw_max), float(args.yaw_max))
+        cfg.env.cmd_height = (0.21, 0.25)
+        _set_speed_terms(cfg.env, hi)
+        if args.speed_floor is not None:
+            cfg.env.w_speed_floor = args.speed_floor
+        if args.ref_vx_sigma is not None:
+            cfg.env.ref_vx_sigma = args.ref_vx_sigma
+        if args.w_ref_vx is not None:
+            cfg.env.w_ref_vx = args.w_ref_vx
+        if args.w_vx_quad is not None:
+            cfg.env.w_vx_quad = args.w_vx_quad
+        if args.w_vx_over is not None:
+            cfg.env.w_vx_over = args.w_vx_over
+        if args.wheel_scale is not None:
+            cfg.env.wheel_action_scale = args.wheel_scale
+        if args.wheel_ff is not None:
+            cfg.env.wheel_ff = args.wheel_ff
+        if args.init_vx_frac is not None:
+            cfg.env.init_vx_frac = args.init_vx_frac
+        if args.resample_steps is not None:
+            cfg.env.cmd_resample_steps = args.resample_steps
+        if args.cmd_ramp is not None:
+            cfg.env.cmd_ramp = args.cmd_ramp
+        print(
+            f"fixed speed stage: vx={args.vx_min:.2f}..{hi:.2f} "
+            f"yaw=+-{cfg.env.cmd_yaw[1]:.2f} sigma={cfg.env.ref_vx_sigma:.2f}",
+            flush=True,
+        )
+    if args.ref:
+        cfg.env.ref_path = args.ref
+        print(f"ref override: {cfg.env.ref_path}", flush=True)
+    if args.pd_hz > 0.0:
+        if args.pd_hz < args.control_hz:
+            raise SystemExit("--pd-hz must be >= --control-hz")
+        cfg.env.sim_dt = 1.0 / args.pd_hz
+        cfg.env.frame_skip = max(1, int(round(args.pd_hz / args.control_hz)))
+        cfg.env.pd_every_substep = True
+        actual_policy_hz = 1.0 / (cfg.env.sim_dt * cfg.env.frame_skip)
+        print(
+            f"PD={args.pd_hz:.0f} Hz  policy={actual_policy_hz:.1f} Hz  "
+            f"sim_dt={cfg.env.sim_dt:.6f}  frame_skip={cfg.env.frame_skip}",
+            flush=True,
+        )
     train(cfg)
 
 

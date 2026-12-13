@@ -169,8 +169,10 @@ def leg_torques(targets, q, dq, kp=60.0, kd=2.0, tau_max=20.0):
     return np.clip(tau, -tau_max, tau_max).astype(np.float32)
 
 
-def wheel_torques(action, wheel_vel, kd=0.2, tau_max=5.6):
-    target = np.clip(10.0 * np.asarray(action[4:6], dtype=np.float32), -100.0, 100.0)
+def wheel_torques(action, wheel_vel, kd=0.2, tau_max=5.6, wheel_ff=0.0, cmd_vx=0.0,
+                  action_scale=1.0):
+    target = 10.0 * action_scale * np.asarray(action[4:6], dtype=np.float32) + wheel_ff * cmd_vx
+    target = np.clip(target, -100.0, 100.0)
     tau = kd * (target - np.asarray(wheel_vel))
     return np.clip(tau, -tau_max, tau_max).astype(np.float32)
 

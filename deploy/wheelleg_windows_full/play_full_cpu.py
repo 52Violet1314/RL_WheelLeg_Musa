@@ -72,6 +72,9 @@ def main():
     ap.add_argument("--steps", type=int, default=0)
     ap.add_argument("--dt", type=float, default=0.005)
     ap.add_argument("--frame-skip", type=int, default=4)
+    ap.add_argument("--pd-hz", type=float, default=0.0, help="800 for real-robot PD rate")
+    ap.add_argument("--control-hz", type=float, default=50.0)
+    ap.add_argument("--pd-every-substep", action="store_true")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--no-realtime", action="store_true")
     ap.add_argument("--no-governor", action="store_true")
@@ -83,8 +86,17 @@ def main():
     ap.add_argument("--gov-v-ff", type=float, default=1.0 / 1.45)
     ap.add_argument("--gov-yaw-ff", type=float, default=1.0)
     ap.add_argument("--gov-v-min", type=float, default=-0.1)
+    ap.add_argument("--gov-v-max", type=float, default=0.5)
     ap.add_argument("--gas-torque", type=float, default=15.0)
+    ap.add_argument("--wheel-ff", type=float, default=0.0, help="16.67 = vx/r wheel-speed feed-forward")
+    ap.add_argument("--wheel-scale", type=float, default=1.0)
     args = ap.parse_args()
+    if args.pd_hz > 0.0:
+        if args.pd_hz < args.control_hz:
+            raise SystemExit("--pd-hz must be >= --control-hz")
+        args.dt = 1.0 / args.pd_hz
+        args.frame_skip = max(1, int(round(args.pd_hz / args.control_hz)))
+        args.pd_every_substep = True
 
     import mujoco
     import onnxruntime as ort
@@ -139,7 +151,7 @@ def main():
     gov = C.SpeedYawGovernor(
         kp_v=args.gov_kp_v, ki_v=args.gov_ki_v, kp_y=args.gov_kp_y, ki_y=args.gov_ki_y,
         v_ff=args.gov_v_ff, yaw_ff=args.gov_yaw_ff, dt=control_dt,
-        v_min=args.gov_v_min, v_max=0.5, yaw_max=0.9,
+        v_min=args.gov_v_min, v_max=args.gov_v_max, yaw_max=0.9,
     )
     height_ctrl = C.HeightController()
     prev = np.zeros(6, dtype=np.float32)
@@ -205,22 +217,32 @@ def main():
             s = height_ctrl.step(h_cmd, float(sd.qpos[2]), control_dt)
 
             leg_target = C.leg_targets(a, s)
-            tau_leg = C.leg_torques(leg_target, sd.qpos[leg_q], sd.qvel[leg_d])
-            for i, name in enumerate(leg_a):
-                sd.ctrl[aid(name)] = tau_leg[i]
 
-            tau_w = C.wheel_torques(a, sd.qvel[wheel_d])
-            for i, name in enumerate(wheel_a):
-                sd.ctrl[aid(name)] = tau_w[i]
-            sd.ctrl[aid("gimbal_yaw")] = np.clip(-0.5 * sd.qvel[gy_d], -2.0, 2.0)
-            sd.ctrl[aid("gimbal_pitch")] = np.clip(
-                20.0 * (0.0 - sd.qpos[gp_q]) - 0.5 * sd.qvel[gp_d], -10.0, 10.0
-            )
+            def apply_pd():
+                tau_leg = C.leg_torques(leg_target, sd.qpos[leg_q], sd.qvel[leg_d])
+                for i, name in enumerate(leg_a):
+                    sd.ctrl[aid(name)] = tau_leg[i]
+                tau_w = C.wheel_torques(
+                    a, sd.qvel[wheel_d], wheel_ff=args.wheel_ff, cmd_vx=vxi,
+                    action_scale=args.wheel_scale,
+                )
+                for i, name in enumerate(wheel_a):
+                    sd.ctrl[aid(name)] = tau_w[i]
+                sd.ctrl[aid("gimbal_yaw")] = np.clip(-0.5 * sd.qvel[gy_d], -2.0, 2.0)
+                sd.ctrl[aid("gimbal_pitch")] = np.clip(
+                    20.0 * (0.0 - sd.qpos[gp_q]) - 0.5 * sd.qvel[gp_d], -10.0, 10.0
+                )
 
             # passive gas-spring equivalent (real hardware has the spring)
             sd.qfrc_applied[rear2_d] = args.gas_torque
-            for _ in range(args.frame_skip):
-                mujoco.mj_step(sim, sd)
+            if args.pd_every_substep:
+                for _ in range(args.frame_skip):
+                    apply_pd()
+                    mujoco.mj_step(sim, sd)
+            else:
+                apply_pd()
+                for _ in range(args.frame_skip):
+                    mujoco.mj_step(sim, sd)
             mujoco.mj_forward(sim, sd)
 
             if viewer is not None:

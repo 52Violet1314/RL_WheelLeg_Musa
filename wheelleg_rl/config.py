@@ -13,6 +13,7 @@ class EnvCfg:
     device: str = "musa:0"
     sim_dt: float = 0.005
     frame_skip: int = 4           # 50 Hz control
+    pd_every_substep: bool = False  # 800 Hz PD inside each policy step
     use_graph: bool = True        # capture one physics step as a MUSA graph
     episode_s: float = 20.0
     # observation noise (rad / m / m/s)
@@ -31,6 +32,10 @@ class EnvCfg:
     res_hip: float = 15.0         # N*m
     res_leg: float = 100.0        # N
     wheel_ff: float = 50.0        # rad/s per m/s, full-model feed-forward
+    wheel_action_scale: float = 1.0  # 800 Hz loop calibration
+    init_vx_frac: float = 0.0        # start episodes at this fraction of cmd vx
+    pitch_damp_kp: float = 0.0
+    pitch_damp_kd: float = 0.0
 
     # command ranges
     cmd_vx: tuple[float, float] = (0.0, 0.3)
@@ -151,5 +156,10 @@ class TrainCfg:
     tensorboard: bool = False
     full: bool = False
     cmd_curriculum: bool = False
+    speed_curriculum: bool = False
+    speed_max: float = 4.0
+    reward_scale: float = 1.0
+    reward_clip: float = 0.0
+    value_huber: bool = False
     env: EnvCfg = field(default_factory=EnvCfg)
     ppo: PpoCfg = field(default_factory=PpoCfg)
