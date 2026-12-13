@@ -400,6 +400,8 @@ class FullWheelbipeEnv:
                     s = torch.maximum(torch.minimum(s, self.height_s_prev + lim), self.height_s_prev - lim)
                     self.height_s_prev.copy_(s)
                 ang = 0.5 * (raw[:, 2:4] + raw[:, 0:2])
+                if self.cfg.leg_angle_ref_blend > 0.0 and hasattr(self, "ref_theta"):
+                    ang = (1.0 - self.cfg.leg_angle_ref_blend) * ang + self.cfg.leg_angle_ref_blend * self.ref_theta[self.ref_idx]
                 if self.cfg.leg_angle_rate > 0.0:
                     lim = self.cfg.leg_angle_rate
                     ang = torch.maximum(torch.minimum(ang, self.leg_target_ang_prev + lim), self.leg_target_ang_prev - lim)
@@ -443,9 +445,9 @@ class FullWheelbipeEnv:
         tau_wheel = 0.2 * (self.wheel_target - v[:, self.wheel_dadr])
         if self.cfg.pitch_damp_kp > 0.0 or self.cfg.pitch_damp_kd > 0.0:
             _, pitch = _roll_pitch(q[:, 3:7])
-            corr = -self.cfg.pitch_damp_kp * pitch - self.cfg.pitch_damp_kd * v[:, 4]
+            corr = -self.cfg.pitch_damp_kp * (pitch - self.cfg.pitch_ref) - self.cfg.pitch_damp_kd * v[:, 4]
             tau_wheel = tau_wheel + corr.unsqueeze(-1)
-        tau_wheel = tau_wheel.clamp(-5.6, 5.6)
+        tau_wheel = tau_wheel.clamp(-self.cfg.tau_wheel_max, self.cfg.tau_wheel_max)
         ctrl = torch.zeros(self.n, 8, device=self.device)
         ctrl[:, self.ctrl_wheel_idx] = tau_wheel
         ctrl[:, self.ctrl_leg_idx] = tau_leg
@@ -545,6 +547,8 @@ class FullWheelbipeEnv:
             diff = action[:, 4] - action[:, 5]
             gate = 1.0 - (self.cmd[:, 1].abs() / 0.1).clamp(0.0, 1.0)
             rew = rew - c.w_diff_reg * (diff ** 2) * gate
+        if c.w_wheel_quad > 0.0:
+            rew = rew - c.w_wheel_quad * (action[:, 4:6] ** 2).mean(dim=-1)
         if c.w_speed_floor > 0.0:
             floor = 0.6 * self.cmd[:, 0].clamp(min=0.0)
             rew = rew - c.w_speed_floor * torch.relu(floor - vx) ** 2

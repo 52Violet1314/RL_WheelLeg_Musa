@@ -37,9 +37,12 @@ def main():
     ap.add_argument("--warmup", type=int, default=0)
     ap.add_argument("--wheel-ff", type=float, default=0.0)
     ap.add_argument("--wheel-scale", type=float, default=1.0)
+    ap.add_argument("--pitch-ref", type=float, default=0.0)
     ap.add_argument("--pitch-damp-kp", type=float, default=0.0)
     ap.add_argument("--pitch-damp-kd", type=float, default=0.0)
+    ap.add_argument("--leg-angle-ref-blend", type=float, default=0.0)
     ap.add_argument("--tau-leg-max", type=float, default=20.0)
+    ap.add_argument("--tau-wheel-max", type=float, default=5.6)
     ap.add_argument("--gas-torque", type=float, default=15.0)
     ap.add_argument("--height-kp", type=float, default=10.0)
     ap.add_argument("--height-ki", type=float, default=0.0)
@@ -81,9 +84,12 @@ def main():
     cfg.gas_torque = args.gas_torque
     cfg.wheel_ff = args.wheel_ff
     cfg.wheel_action_scale = args.wheel_scale
+    cfg.pitch_ref = args.pitch_ref
     cfg.pitch_damp_kp = args.pitch_damp_kp
     cfg.pitch_damp_kd = args.pitch_damp_kd
+    cfg.leg_angle_ref_blend = args.leg_angle_ref_blend
     cfg.tau_leg_max = args.tau_leg_max
+    cfg.tau_wheel_max = args.tau_wheel_max
     if args.pd_hz > 0.0:
         cfg.sim_dt = 1.0 / args.pd_hz
         cfg.frame_skip = max(1, int(round(args.pd_hz / args.control_hz)))

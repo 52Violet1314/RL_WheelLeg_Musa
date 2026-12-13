@@ -130,6 +130,11 @@ def train(cfg: TrainCfg):
         if cfg.reset_std:
             policy.log_std.data.fill_(torch.log(torch.tensor(cfg.ppo.init_noise_std)).item())
         print(f"resumed policy from {cfg.resume} (iter={ckpt.get('iter')})", flush=True)
+    if cfg.freeze_actor_hidden:
+        for p in policy.actor[:-1].parameters():
+            p.requires_grad = False
+        policy.log_std.requires_grad = False
+        print("frozen actor hidden layers + log_std; training last layer only", flush=True)
 
     n_steps = cfg.ppo.num_steps_per_env
     buf = RolloutBuffer(n_steps, env.n, env.num_obs, env.num_act, env.device)
@@ -286,6 +291,8 @@ def main():
     ap.add_argument("--init-vx-frac", type=float, default=None)
     ap.add_argument("--resample-steps", type=int, default=None)
     ap.add_argument("--cmd-ramp", type=float, default=None)
+    ap.add_argument("--freeze-actor-hidden", action="store_true")
+    ap.add_argument("--w-wheel-quad", type=float, default=None)
     ap.add_argument("--ref", default=None, help="override reference npz")
     ap.add_argument("--pd-hz", type=float, default=0.0, help="800 for real-robot PD rate; 0 keeps old behavior")
     ap.add_argument("--control-hz", type=float, default=50.0, help="policy / height loop rate")
@@ -304,6 +311,7 @@ def main():
     if args.value_coef is not None:
         cfg.ppo.value_loss_coef = args.value_coef
     cfg.value_huber = args.value_huber
+    cfg.freeze_actor_hidden = args.freeze_actor_hidden
     if args.lr is not None:
         cfg.ppo.learning_rate = args.lr
     if args.entropy is not None:
@@ -420,6 +428,8 @@ def main():
             cfg.env.w_vx_quad = args.w_vx_quad
         if args.w_vx_over is not None:
             cfg.env.w_vx_over = args.w_vx_over
+        if args.w_wheel_quad is not None:
+            cfg.env.w_wheel_quad = args.w_wheel_quad
         if args.wheel_scale is not None:
             cfg.env.wheel_action_scale = args.wheel_scale
         if args.wheel_ff is not None:

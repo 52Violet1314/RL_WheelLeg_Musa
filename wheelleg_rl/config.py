@@ -34,8 +34,11 @@ class EnvCfg:
     wheel_ff: float = 50.0        # rad/s per m/s, full-model feed-forward
     wheel_action_scale: float = 1.0  # 800 Hz loop calibration
     init_vx_frac: float = 0.0        # start episodes at this fraction of cmd vx
+    tau_wheel_max: float = 5.6
+    pitch_ref: float = 0.0
     pitch_damp_kp: float = 0.0
     pitch_damp_kd: float = 0.0
+    leg_angle_ref_blend: float = 0.0
 
     # command ranges
     cmd_vx: tuple[float, float] = (0.0, 0.3)
@@ -109,6 +112,7 @@ class EnvCfg:
     w_yaw_quad: float = 0.0
     w_speed_floor: float = 0.0
     w_diff_reg: float = 0.0
+    w_wheel_quad: float = 0.0
     w_neg_vx: float = 0.0
     w_vx_over: float = 0.0
     w_vx_quad: float = 0.0
@@ -161,5 +165,6 @@ class TrainCfg:
     reward_scale: float = 1.0
     reward_clip: float = 0.0
     value_huber: bool = False
+    freeze_actor_hidden: bool = False
     env: EnvCfg = field(default_factory=EnvCfg)
     ppo: PpoCfg = field(default_factory=PpoCfg)
